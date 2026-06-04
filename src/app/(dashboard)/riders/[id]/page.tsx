@@ -1,0 +1,94 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Rider detail / Port View — spec §5.5 (`585:33762`, frame "Port View"), screen
+// #6, complexity L. DEV D deliverable. Boundary: src/app/(dashboard)/riders/[id]/**
+// ONLY (new).
+//
+// Server component: decodes the route param (decodeURIComponent → fetchRiderDetail
+// lookup → notFound() on unknown). Rider ids are like "R-1001" (no '#'), but the
+// route segment is still decoded and ALL id-bearing navigation hrefs are
+// encodeURIComponent'd (HOUSE RULE — two prior id-encoding bugs), mirroring the
+// built order page (§5.10 routing).
+//
+// Shell contract: Dev A's (dashboard)/layout.tsx provides the SIDEBAR + MAIN
+// column only. This page renders ONLY its own <TopBar variant="detail"> (back →
+// /riders, title = rider name, badges = Active + R-1001 · ★rating meta) plus the
+// body. We do NOT edit the layout / render a second shell.
+//
+// All interactive regions (tabs, Update-Attendance drawer trigger) live in the
+// client view (./port-view). This file is a thin server wrapper: data fetch +
+// TopBar + delegate.
+//
+// Tokens only (§4). Reuses shared primitives (TopBar, StatusBadge, Avatar,
+// StatCard, DataTable, the existing UpdateAttendanceDrawer). No hex, no forks.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import { notFound } from "next/navigation";
+import { Star } from "lucide-react";
+
+import { TopBar } from "@/components/dashboard/shell/TopBar";
+import { StatusBadge } from "@/components/dashboard/status-badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { fetchRiderDetail } from "@/lib/dashboard-mock";
+import type { RiderDetail } from "@/types/dashboard";
+import { PortView } from "./port-view";
+
+// Mirrors the fetch* service pattern (§6): the mock returns a single canned
+// profile and never rejects, so a "not found" is modelled by guarding on a
+// missing/blank id. Swapping mock → GET /api/riders/:id (returning null on 404)
+// is a one-line body change.
+async function fetchRiderDetailOrNull(id: string): Promise<RiderDetail | null> {
+  // TODO(api): const res = await fetch(`/api/riders/${encodeURIComponent(id)}`);
+  //            return res.ok ? res.json() : null;
+  if (!id.trim()) return null;
+  return fetchRiderDetail(id);
+}
+
+// Next.js 16 App Router: dynamic route params are a Promise.
+interface RiderDetailPageProps {
+  params: Promise<{ id: string }>;
+}
+
+export default async function RiderDetailPage({ params }: RiderDetailPageProps) {
+  const { id: rawId } = await params;
+  const id = decodeURIComponent(rawId);
+  const rider = await fetchRiderDetailOrNull(id);
+  if (!rider) notFound();
+
+  return (
+    <>
+      {/* §5.5 region 2 — TopBar (detail variant). back → /riders. Title = rider
+          name. The avatar (initials "RK") is custom for this screen; TopBar's
+          `title` is a string, so per the spec note we render the avatar in the
+          `badges` slot ahead of the Active badge + "R-1001 · ★ 4.8" meta row. */}
+      <TopBar
+        variant="detail"
+        backHref="/riders" // §5.5 / §5.10 — back to roster
+        title={rider.name}
+        badges={
+          <>
+            {/* Custom avatar-in-title (§5.5 note 2): initials, brand tint. */}
+            <Avatar className="h-8 w-8 bg-brand-50">
+              <AvatarFallback className="bg-brand-50 text-xs font-bold text-brand-500">
+                {rider.initials}
+              </AvatarFallback>
+            </Avatar>
+            <StatusBadge status={rider.status} />
+            <span className="ml-1 inline-flex items-center gap-1.5 truncate text-sm text-text-secondary">
+              {rider.id}
+              <span aria-hidden>·</span>
+              <Star
+                className="h-3.5 w-3.5 fill-amber-500 text-amber-500"
+                aria-hidden="true"
+              />
+              {rider.rating.toFixed(1)}
+            </span>
+          </>
+        }
+      />
+
+      {/* Body regions (KPI strip → two-column profile/performance/management +
+          right column) all live in the interactive client view. */}
+      <PortView rider={rider} />
+    </>
+  );
+}
