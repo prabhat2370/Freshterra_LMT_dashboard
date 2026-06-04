@@ -1,0 +1,152 @@
+"use client";
+
+/**
+ * StatusBadge — ONE central status→style map for every §4 status family.
+ *
+ * Spec refs: §3 (StatusBadge ⚑, EXTEND badge.tsx), §4 TOKEN MAP (status-* tokens),
+ * §5 (Express Hub order statuses, Rider management presence/KYC, Logs event statuses,
+ * Order details monitoring badges).
+ *
+ * Driven entirely by the WP-T0 status tokens in globals.css (bg-status-*).
+ * Text label is ALWAYS rendered — never color-only (a11y, spec CONSTRAINTS).
+ * Typed by the union of every status string the design uses across screens, so a
+ * caller passing an Order["status"], RiderPresenceStatus, KycStatus, MonitoringStatus
+ * or LogStatus value gets a compile-time-checked badge.
+ */
+
+import { cn } from "@/lib/utils";
+
+// ─── Status union (covers all §4 families) ──────────────────────────────────
+// Order lifecycle (types/dashboard.ts OrderStatus) + Express Hub copy (§5.1):
+type OrderBadgeStatus =
+  | "To be Packed"
+  | "Ready"
+  | "Assigned"
+  | "Picked"
+  | "Out for Delivery"
+  | "Reached Delivery"
+  | "Delivery in Progress"
+  | "Delivered"
+  | "Delivery Attempted"
+  | "Delivery attempted" // §5.1 screenshot casing variant
+  | "RTO"
+  | "RTO Complete"
+  | "Out for Pickup"
+  | "Pickup Completed";
+
+// Monitoring (§5.2 / types MonitoringStatus):
+type MonitoringBadgeStatus = "On Time" | "At Risk" | "Breach";
+
+// Rider presence (§5.4 / types RiderPresenceStatus):
+type PresenceBadgeStatus = "Active" | "Inactive" | "Not Present";
+
+// KYC (§5.4 / types KycStatus):
+type KycBadgeStatus = "Verified" | "Pending" | "Rejected";
+
+// Logs event statuses (§5.8 / types LogStatus):
+type LogBadgeStatus = "Order Assigned" | "Delayed";
+// (At Risk / Delivered / Delivery Attempted already covered above.)
+
+export type BadgeStatus =
+  | OrderBadgeStatus
+  | MonitoringBadgeStatus
+  | PresenceBadgeStatus
+  | KycBadgeStatus
+  | LogBadgeStatus;
+
+// ─── Style families ─────────────────────────────────────────────────────────
+// "solid"  = filled bg + white text (Express Hub / Logs status pills, §5.1/§5.8).
+// "soft"   = tinted bg + colored text (monitoring badges on Order details, §5.2).
+// "text"   = colored text only, no chip (KYC "Verified" green text, §5.4).
+type StatusStyle =
+  | { kind: "solid"; bg: string } // bg-* token; text is status-fg (white)
+  | { kind: "soft"; bg: string; fg: string }
+  | { kind: "text"; fg: string };
+
+// Single source of truth. Every value below maps to a WP-T0 token (no raw hex).
+const STATUS_MAP: Record<BadgeStatus, StatusStyle> = {
+  // ── Order lifecycle (solid pills) ──
+  "To be Packed":        { kind: "solid", bg: "bg-status-packing" },
+  "Ready":               { kind: "solid", bg: "bg-status-ready" },
+  "Assigned":            { kind: "solid", bg: "bg-status-assigned" },
+  "Picked":              { kind: "solid", bg: "bg-status-assigned" },
+  "Out for Delivery":    { kind: "solid", bg: "bg-status-ofd" },
+  "Reached Delivery":    { kind: "solid", bg: "bg-status-ofd" },
+  "Delivery in Progress":{ kind: "solid", bg: "bg-status-ofd" },
+  "Delivered":           { kind: "solid", bg: "bg-status-delivered" },
+  "Delivery Attempted":  { kind: "solid", bg: "bg-status-attempted" },
+  "Delivery attempted":  { kind: "solid", bg: "bg-status-attempted" },
+  "RTO":                 { kind: "solid", bg: "bg-status-rto" },
+  "RTO Complete":        { kind: "solid", bg: "bg-status-rto" },
+  "Out for Pickup":      { kind: "solid", bg: "bg-status-pickup" },
+  "Pickup Completed":    { kind: "solid", bg: "bg-status-pickup" },
+
+  // ── Monitoring (soft, tinted — §5.2 TopBar badges) ──
+  "On Time": { kind: "soft", bg: "bg-brand-50",  fg: "text-status-ontime" },
+  "At Risk": { kind: "soft", bg: "bg-amber-50",  fg: "text-status-atrisk" },
+  "Breach":  { kind: "soft", bg: "bg-amber-50",  fg: "text-status-breach" },
+
+  // ── Rider presence (solid — §5.4: Active=green, Inactive=amber, Not Present=red) ──
+  "Active":      { kind: "solid", bg: "bg-status-ontime" },
+  "Inactive":    { kind: "solid", bg: "bg-status-atrisk" },
+  "Not Present": { kind: "solid", bg: "bg-status-breach" },
+
+  // ── KYC (§5.4: "Verified" shown as green text, not a chip) ──
+  "Verified": { kind: "text", fg: "text-status-verified" },
+  "Pending":  { kind: "text", fg: "text-status-atrisk" },
+  "Rejected": { kind: "text", fg: "text-status-breach" },
+
+  // ── Logs (§5.8) ──
+  "Order Assigned": { kind: "solid", bg: "bg-status-assigned" },
+  "Delayed":        { kind: "soft", bg: "bg-amber-50", fg: "text-status-atrisk" },
+};
+
+export interface StatusBadgeProps {
+  status: BadgeStatus;
+  /** Override the rendered label (defaults to the status string itself). */
+  label?: string;
+  className?: string;
+}
+
+/**
+ * Renders the status as a chip (solid/soft) or colored text (KYC) per the central
+ * map. Unknown statuses fall back to a neutral grey chip rather than throwing, so a
+ * stray backend value never breaks a table row.
+ */
+export function StatusBadge({ status, label, className }: StatusBadgeProps) {
+  const style = STATUS_MAP[status] as StatusStyle | undefined;
+  const text = label ?? status;
+
+  if (!style) {
+    return (
+      <span
+        className={cn(
+          "inline-flex items-center justify-center rounded-sm bg-grey-100 px-2 py-[3px] text-xs font-medium text-text-secondary",
+          className,
+        )}
+      >
+        {text}
+      </span>
+    );
+  }
+
+  if (style.kind === "text") {
+    // Color-coded text + a leading dot so meaning isn't conveyed by color alone.
+    return (
+      <span className={cn("inline-flex items-center gap-1 text-sm font-bold", style.fg, className)}>
+        <span aria-hidden className="size-1.5 rounded-full bg-current" />
+        {text}
+      </span>
+    );
+  }
+
+  // solid | soft — chip with radius-sm (4px) per §4 (badges/tabs = 4px).
+  const chipBase =
+    "inline-flex items-center justify-center rounded-sm px-2 py-[3px] text-xs font-medium whitespace-nowrap";
+
+  if (style.kind === "soft") {
+    return <span className={cn(chipBase, style.bg, style.fg, className)}>{text}</span>;
+  }
+
+  return <span className={cn(chipBase, style.bg, "text-status-fg", className)}>{text}</span>;
+}

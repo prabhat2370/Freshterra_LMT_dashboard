@@ -1,0 +1,175 @@
+"use client";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TopBar — WP-T1a (shell)
+// Page header bar. Spec refs: §3 TopBar/PageHeader, §5.1 (Express Hub: title +
+// location selector + logout), §5.2/§5.4–5.8 (detail pages: back-arrow + title
+// + status badges). Two shapes are unified behind one prop-driven component:
+//   • "page"   — h≈93px, large title only on the left  (§5.1 Express Hub,
+//                 §5.4 Rider management).
+//   • "detail" — smaller, back-arrow + title + status-badge slot (§5.2 Order
+//                 details, §5.5 Rider detail, §5.7 Settings, §5.8 Logs).
+//
+// OQ-3 / OQ-4 GAP (TopBar variance, §9): the right-side control set is
+// inconsistent across frames — Express Hub design shows LocationSelector +
+// Logout; the BUILT page.tsx additionally shows a Settings icon; detail pages
+// show only back+title. This component takes the right-side controls as a
+// `actions` slot + explicit `showLocation`/`onLogout` props so each screen
+// supplies its own canonical set rather than us guessing one. LocationSelector
+// is pure-display per §3 (no dropdown designed → OQ-4); `onLocationClick` is
+// optional and left unwired by default.
+//
+// Tokens only (WP-T0). No hex. h-[93px]: spec-exact bar height (gap-commented).
+// ─────────────────────────────────────────────────────────────────────────────
+
+import Link from "next/link";
+import { ArrowLeft, ChevronDown, LogOut, MapPin } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export interface LocationSelectorData {
+  /** Truncated address shown in the chip (§3 LocationSelector). */
+  address: string;
+  /** Optional click handler. Pure-display in design (OQ-4) — unwired by default. */
+  onClick?: () => void;
+}
+
+export interface TopBarProps {
+  /** Page title (e.g. "Deliveries", "DN #12456"). */
+  title: string;
+  /**
+   * "page"   = tall bar, title only (§5.1, §5.4).
+   * "detail" = back-arrow + title + badges (§5.2, §5.5, §5.7, §5.8).
+   */
+  variant?: "page" | "detail";
+  /** Back link/href for the "detail" variant back-arrow. */
+  backHref?: string;
+  /** Back click handler (used when `backHref` is not supplied). */
+  onBack?: () => void;
+  /**
+   * Status-badge slot rendered after the title on detail pages (§5.2: At Risk +
+   * Out for Delivery badges, "Fresh Mart · Slot ..." meta). Caller supplies the
+   * actual StatusBadge nodes (StatusBadge is WP-T2, out of this boundary).
+   */
+  badges?: React.ReactNode;
+  /** LocationSelector chip data (§5.1). Omit on detail pages. */
+  location?: LocationSelectorData;
+  /** Logout handler — renders the Arrow-Exit icon button (§5.1) when provided. */
+  onLogout?: () => void;
+  /** Extra right-aligned controls (e.g. a Settings icon — see OQ-4 variance). */
+  actions?: React.ReactNode;
+  className?: string;
+}
+
+export function TopBar({
+  title,
+  variant = "page",
+  backHref,
+  onBack,
+  badges,
+  location,
+  onLogout,
+  actions,
+  className,
+}: TopBarProps) {
+  const isDetail = variant === "detail";
+
+  return (
+    <header
+      className={cn(
+        // h-[93px]: spec-exact bar height (§5.1). Detail pages render "smaller"
+        // (§3) via reduced vertical padding while keeping a consistent baseline.
+        "flex w-full shrink-0 items-center justify-between gap-4",
+        "border-b border-grey-200 bg-background px-6",
+        isDetail ? "min-h-[64px] py-3" : "h-[93px]",
+        className,
+      )}
+    >
+      {/* Left: (back) + title + badges */}
+      <div className="flex min-w-0 items-center gap-3">
+        {isDetail && (backHref || onBack) && (
+          backHref ? (
+            <Link
+              href={backHref}
+              aria-label="Go back"
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+                "text-text-secondary transition-colors hover:bg-grey-100",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+              )}
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Go back"
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+                "text-text-secondary transition-colors hover:bg-grey-100",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+              )}
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )
+        )}
+
+        <h1
+          className={cn(
+            "truncate font-semibold text-foreground",
+            // §4 typography: page title ~600/24px.
+            isDetail ? "text-xl" : "text-2xl",
+          )}
+        >
+          {title}
+        </h1>
+
+        {badges && (
+          <div className="flex shrink-0 items-center gap-2">{badges}</div>
+        )}
+      </div>
+
+      {/* Right: location selector + actions + logout */}
+      <div className="flex shrink-0 items-center gap-2">
+        {location && (
+          <button
+            type="button"
+            onClick={location.onClick}
+            // Pure-display in design (OQ-4): when no onClick is given, it is a
+            // non-interactive chip but kept as a button for future wiring.
+            className={cn(
+              "flex h-[33px] items-center gap-[6px] rounded-[length:var(--radius-chip)]",
+              "border border-grey-200 bg-background px-3 text-sm text-text-secondary",
+              "transition-colors hover:bg-grey-50",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+            )}
+          >
+            <MapPin className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
+            <span className="max-w-[260px] truncate">{location.address}</span>
+            <ChevronDown className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
+          </button>
+        )}
+
+        {actions}
+
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            aria-label="Log out"
+            className={cn(
+              "flex h-[33px] w-[33px] items-center justify-center rounded-md",
+              "text-text-secondary transition-colors hover:bg-grey-100",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+            )}
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}
+
+export default TopBar;

@@ -1,0 +1,185 @@
+"use client";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AppSidebar — WP-T1a (shell)
+// Icon rail (collapsed, ~73px) that EXPANDS ON HOVER (and on focus-within for
+// keyboard users), OVERLAYING the page content so the main column does NOT
+// reflow. Spec refs: §3 AppSidebar, §5.2 (expanded nav items + bottom online-
+// riders slot), §7 Tier 1, OQ-2 (hover-only transient) / OQ-3 (nav mapping).
+//
+// Supervisor decisions baked in:
+//   • Default = icon rail; expands on hover OVER content (absolute overlay).
+//   • Nav mapping = spec's PROPOSED canonical set: Deliveries / Riders / Settings
+//     (§5.2 expanded sidebar). Gap-comments mark the OQ-3 ambiguities.
+//
+// Tokens only (WP-T0 utilities): brand-500/grey-200/text-grey/text-secondary,
+// radius-md/radius-chip/radius-panel. No hex, no arbitrary [Npx] except the two
+// spec-exact rail/expanded widths (gap-commented below).
+// ─────────────────────────────────────────────────────────────────────────────
+
+import { usePathname } from "next/navigation";
+import Link from "next/link";
+import { Package, Users, Settings, type LucideIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export interface NavItem {
+  /** Visible label shown when the rail is expanded. */
+  label: string;
+  /** Route the item links to (matched against usePathname for active state). */
+  href: string;
+  /** lucide-react icon component. */
+  icon: LucideIcon;
+}
+
+export interface OnlineRiderStats {
+  /** Bottom slot (§5.2): "Total Online Riders" headline count. */
+  totalOnline: number;
+  inStore: number;
+  enRoute: number;
+}
+
+export interface AppSidebarProps {
+  /**
+   * Nav items, top → bottom. Defaults to the spec's PROPOSED canonical mapping
+   * (§5.2 / OQ-3): Deliveries → /dashboard, Riders → /riders, Settings → /settings.
+   */
+  items?: NavItem[];
+  /** Optional bottom slot data (§5.2). Only rendered on the expanded form. */
+  onlineRiders?: OnlineRiderStats;
+  className?: string;
+}
+
+// OQ-3 GAP: Express Hub icon rail shows package/users/truck, but the expanded
+// sidebar in §5.2 is labelled Deliveries / Riders / Settings. Per supervisor
+// decision we follow the labelled (canonical) set and map "Settings" to the
+// gear icon (not "truck"). Routes follow §2 screen inventory.
+export const DEFAULT_NAV_ITEMS: NavItem[] = [
+  { label: "Deliveries", href: "/dashboard", icon: Package },
+  { label: "Riders", href: "/riders", icon: Users },
+  { label: "Settings", href: "/settings", icon: Settings },
+];
+
+/** True when `href` is the active route (exact match or a nested sub-route). */
+function isActive(pathname: string | null, href: string): boolean {
+  if (!pathname) return false;
+  if (pathname === href) return true;
+  return pathname.startsWith(href + "/");
+}
+
+export function AppSidebar({
+  items = DEFAULT_NAV_ITEMS,
+  onlineRiders,
+  className,
+}: AppSidebarProps) {
+  const pathname = usePathname();
+
+  return (
+    // Outer slot reserves the COLLAPSED width in normal flow so the layout
+    // allocates the rail's gutter; the inner <nav> is absolutely positioned and
+    // grows to the expanded width on hover/focus WITHOUT reflowing content.
+    // w-[73px]: spec-exact collapsed rail width (§3 / §5.1). Arbitrary px is
+    // spec-sanctioned here (gap-comment per CONSTRAINTS).
+    <div
+      className={cn(
+        "group relative z-30 h-full w-[73px] shrink-0",
+        className,
+      )}
+    >
+      <nav
+        aria-label="Primary"
+        className={cn(
+          // Absolute overlay: collapsed width by default, expanded on hover or
+          // when any descendant is focused (keyboard accessibility).
+          "absolute inset-y-0 left-0 flex h-full w-[73px] flex-col",
+          "border-r border-grey-200 bg-background",
+          "overflow-hidden transition-[width] duration-200 ease-out",
+          // EXPANDS ON HOVER / FOCUS-WITHIN. w-[258px]: spec-exact expanded
+          // width (§3 "~258px"). Arbitrary px is spec-sanctioned (gap-comment).
+          "group-hover:w-[258px] focus-within:w-[258px]",
+        )}
+      >
+        {/* Logo header — aligns with TopBar height (§5.1 h≈93px). h-[93px] is
+            spec-exact to keep the rail header flush with the TopBar baseline. */}
+        <div className="flex h-[93px] shrink-0 items-center border-b border-grey-200 px-[18px]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo.png"
+            alt="FreshTerra"
+            className="h-5 w-[37px] shrink-0 object-contain object-left"
+          />
+        </div>
+
+        {/* Nav items */}
+        <ul className="flex flex-1 flex-col gap-2 p-3" role="list">
+          {items.map(({ label, href, icon: Icon }) => {
+            const active = isActive(pathname, href);
+            return (
+              <li key={href}>
+                <Link
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  title={label}
+                  className={cn(
+                    "flex h-12 items-center gap-3 rounded-md px-[12px]",
+                    "text-sm font-medium transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2",
+                    "focus-visible:ring-brand-500 focus-visible:ring-offset-1",
+                    active
+                      ? // Active = forest-green (brand) fill (§3).
+                        "bg-brand-500 text-status-fg"
+                      : "text-text-secondary hover:bg-brand-50 hover:text-brand-500",
+                  )}
+                >
+                  <Icon
+                    className="h-6 w-6 shrink-0"
+                    strokeWidth={active ? 2.25 : 2}
+                    aria-hidden="true"
+                  />
+                  {/* Label fades/slides in as the rail expands. Hidden from AT
+                      when collapsed-but-visible is avoided via whitespace; the
+                      title attr + icon keep the link labelled when collapsed. */}
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate whitespace-nowrap",
+                      "opacity-0 transition-opacity duration-150",
+                      "group-hover:opacity-100 group-focus-within:opacity-100",
+                    )}
+                  >
+                    {label}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* Bottom slot — online-rider stats (§5.2). Only meaningful on the
+            expanded form, so it fades in with the labels. */}
+        {onlineRiders && (
+          <div
+            className={cn(
+              "mx-3 mb-4 rounded-[length:var(--radius-panel)] border border-grey-200",
+              "bg-grey-50 p-3",
+              "opacity-0 transition-opacity duration-150",
+              "group-hover:opacity-100 group-focus-within:opacity-100",
+            )}
+            aria-hidden="true"
+          >
+            <p className="text-xs font-medium text-text-secondary">
+              Total Online Riders
+            </p>
+            <p className="mt-1 text-xl font-semibold text-brand-500">
+              {onlineRiders.totalOnline}
+            </p>
+            <div className="mt-2 flex items-center gap-3 text-xs text-text-grey">
+              <span>In-Store: {onlineRiders.inStore}</span>
+              <span>En Route: {onlineRiders.enRoute}</span>
+            </div>
+          </div>
+        )}
+      </nav>
+    </div>
+  );
+}
+
+export default AppSidebar;
