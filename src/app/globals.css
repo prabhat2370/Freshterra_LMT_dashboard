@@ -30,13 +30,64 @@
   --color-sidebar-border:           hsl(var(--sidebar-border));
   --color-sidebar-ring:             hsl(var(--sidebar-ring));
 
-  --font-sans: var(--font-geist-sans);
+  /* Manrope is the real body font (layout.tsx wires --font-manrope via next/font).
+     The stale --font-geist-sans reference is reconciled to it WITHOUT changing
+     rendering: body already uses font-[family-name:var(--font-manrope)]. */
+  --font-sans: var(--font-manrope);
   --font-mono: var(--font-geist-mono);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  /* ─── FreshTerra brand & status utilities (spec §4 TOKEN MAP) ────────────
+     Additive only. Each maps a named CSS var (defined in :root below) to a
+     Tailwind v4 color utility, e.g. bg-brand-500 / text-status-warn-fg.
+     Wrapped in hsl() to match the existing shadcn HSL convention above. */
+
+  /* Brand greens */
+  --color-brand-500: hsl(var(--brand-500)); /* forest green #18532F */
+  --color-brand-400: hsl(var(--brand-400)); /* #467559 */
+  --color-brand-800: hsl(var(--brand-800)); /* #0d2e1a */
+  --color-brand-50:  hsl(var(--brand-50));  /* #e8eeea subtle bg */
+
+  /* Grey scale */
+  --color-grey-50:  hsl(var(--grey-50));  /* #f9fafb */
+  --color-grey-100: hsl(var(--grey-100)); /* #f3f4f6 page bg */
+  --color-grey-200: hsl(var(--grey-200)); /* #e5e7ea borders */
+  --color-text-grey:      hsl(var(--text-grey));      /* #9ea2ae */
+  --color-text-secondary: hsl(var(--text-secondary)); /* #6d717f */
+
+  /* Accent colors */
+  --color-amber-500: hsl(var(--amber-500)); /* #e7a031 at-risk */
+  --color-amber-200: hsl(var(--amber-200)); /* #f4d3a0 */
+  --color-amber-50:  hsl(var(--amber-50));  /* #fdf6ea */
+  --color-honey:     hsl(var(--honey));     /* #E39B08 warn-strong */
+  --color-sea:       hsl(var(--sea));       /* #e8f3f9 info surface */
+
+  /* Status-badge palette: solid bg + fg per status family.
+     -fg is the on-color text (white for solid badges). */
+  --color-status-packing:     hsl(var(--status-packing));     /* amber  */
+  --color-status-ofd:         hsl(var(--status-ofd));         /* orange */
+  --color-status-rto:         hsl(var(--status-rto));         /* red-600 */
+  --color-status-attempted:   hsl(var(--status-attempted));   /* red-500 */
+  --color-status-delivered:   hsl(var(--status-delivered));   /* green-600 */
+  --color-status-ready:       hsl(var(--status-ready));       /* green-500 */
+  --color-status-pickup:      hsl(var(--status-pickup));      /* blue-500 */
+  --color-status-assigned:    hsl(var(--status-assigned));    /* blue-400 */
+  --color-status-fg:          hsl(var(--status-fg));          /* white badge text */
+  /* Monitoring / presence semantic aliases (map onto the same hues) */
+  --color-status-ontime:      hsl(var(--status-delivered));   /* On Time / Active = green */
+  --color-status-atrisk:      hsl(var(--amber-500));          /* At Risk / Inactive = amber */
+  --color-status-breach:      hsl(var(--status-rto));         /* Breach / Not Present = red */
+  --color-status-verified:    hsl(var(--brand-500));          /* KYC Verified = brand green */
+
+  /* Radii observed in design: 4 / 6 / 8 / 12px. --radius is 8px; sm/md derive
+     to 4/6 already. Add explicit chip(8) + panel(12) so new primitives don't
+     need arbitrary [Npx]. */
+  --radius-chip:  8px;  /* spec §4: chips */
+  --radius-panel: 12px; /* spec §4: panels/cards */
 }
 
 /* CSS variable definitions (HSL components, no hsl() wrapper) */
@@ -69,6 +120,36 @@
   --sidebar-accent-foreground: 240 5.9% 10%;
   --sidebar-border:      220 13% 91%;
   --sidebar-ring:        217.2 91.2% 59.8%;
+
+  /* ─── FreshTerra tokens (spec §4). HSL components, no hsl() wrapper. ────── */
+  /* Brand greens — all "was hardcoded in page.tsx" or "spec §4 sampled" */
+  --brand-500:       143 55.1% 21.0%; /* #18532F — was hardcoded in page.tsx ×8 */
+  --brand-400:       144 25.1% 36.7%; /* #467559 — was hardcoded in page.tsx (download btn) */
+  --brand-800:       144 55.9% 11.6%; /* #0d2e1a — spec §4 sampled */
+  --brand-50:        140 15.0% 92.2%; /* #e8eeea — spec §4 sampled */
+  /* Grey scale */
+  --grey-50:         210 20.0% 98.0%; /* #f9fafb — spec §4 sampled */
+  --grey-100:        220 14.3% 95.9%; /* #f3f4f6 — was hardcoded in page.tsx (page bg) */
+  --grey-200:        216 10.6% 90.8%; /* #e5e7ea — was hardcoded in page.tsx (borders) */
+  --text-grey:       225 9.0% 65.1%;  /* #9ea2ae — was hardcoded in page.tsx ×6 */
+  --text-secondary:  227 7.6% 46.3%;  /* #6d717f — spec §4 sampled */
+  /* Accent colors */
+  --amber-500:       37 79.1% 54.9%;  /* #e7a031 — spec §4 (at-risk KPI) */
+  --amber-200:       36 79.2% 79.2%;  /* #f4d3a0 — spec §4 sampled */
+  --amber-50:        38 82.6% 95.5%;  /* #fdf6ea — spec §4 sampled */
+  --honey:           40 93.2% 46.1%;  /* #E39B08 — spec §4 sampled */
+  --sea:             201 58.6% 94.3%; /* #e8f3f9 — spec §4 (info surface) */
+  /* Status-badge palette — mirrors the Tailwind classes hardcoded in
+     page.tsx STATUS_COLORS so a central token map can replace them. */
+  --status-packing:   38 92.1% 50.2%;  /* Tailwind amber-500  — "To be Packed" */
+  --status-ofd:       25 95.0% 53.1%;  /* Tailwind orange-500 — "Out for Delivery" */
+  --status-rto:       0 72.2% 50.6%;   /* Tailwind red-600    — "RTO" */
+  --status-attempted: 0 84.2% 60.2%;   /* Tailwind red-500    — "Delivery attempted" */
+  --status-delivered: 142 76.2% 36.3%; /* Tailwind green-600  — "Delivered" */
+  --status-ready:     142 70.6% 45.3%; /* Tailwind green-500  — "Ready" */
+  --status-pickup:    217 91.2% 59.8%; /* Tailwind blue-500   — "Pickup Completed" */
+  --status-assigned:  213 93.9% 67.8%; /* Tailwind blue-400   — "Assigned" */
+  --status-fg:        0 0% 100%;        /* white badge text — was hardcoded in page.tsx */
 }
 
 .dark {
