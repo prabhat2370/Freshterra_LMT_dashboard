@@ -3,10 +3,14 @@
 /**
  * ReassignRiderDrawer — spec §5.3 (Reassign-rider drawer, `566:32950` overlay).
  *
- * SideDrawer (default 700px width preset, §3) with an eligible-rider list from
- * fetchEligibleRiders. Single-select a candidate; confirm → sonner success toast
- * + close. The shared SideDrawer (ui/sheet under the hood) supplies the scrim,
- * focus trap/restore, Esc-to-close, and the close X (a11y for free).
+ * SideDrawer (default 700px width preset, §3). VISUAL-QA (fix F): the body is a
+ * single labeled "Rider" field with a Select dropdown of eligible riders (from
+ * fetchEligibleRiders); the drawer title is "Assign Rider" and the confirm button
+ * is "Assign". This corrects the spec's radio-card-list reading of frame
+ * 566:32950 — the Figma-vs-app screenshot comparison shows a Select dropdown, and
+ * the SCREENSHOT wins. Choose a rider; confirm → sonner success toast + close. The
+ * shared SideDrawer (ui/sheet under the hood) supplies the scrim, focus
+ * trap/restore, Esc-to-close, and the close X (a11y for free).
  *
  * ENTRY POINT (supervisor note): §5.3 places the canonical reassign trigger on
  * Order details (`566:32950` is an overlay OVER Order details) and on the Rider
@@ -18,10 +22,9 @@
  * client view for a gap-comment.
  *
  * gaps/OQs:
- *  - OQ-6: the drawer's eligible-rider list rows, search, and confirm copy "weren't
- *    fully captured at screenshot scale". Selection model (single-select radio
- *    list), the idle-since sub-line (from EligibleRider.idleSinceDisplay), and the
- *    footer Cancel/Confirm are inferred from the type + §3 drawer pattern.
+ *  - OQ-6 (SUPERSEDED by visual QA, fix F): the earlier radio-card-list reading
+ *    was corrected to a single "Rider" Select dropdown per the screenshot. Each
+ *    option shows name · phone · idle-since (EligibleRider.idleSinceDisplay).
  *  - Success toast copy is PROPOSED (no exact copy in §5.3 — only that a
  *    confirmation toast `589:47628` appears). Marked below.
  *  - OQ-5: empty/error/loading states for the candidate list aren't designed →
@@ -30,12 +33,18 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Check } from "lucide-react";
 import { SideDrawer, DRAWER_WIDTH_PX } from "@/components/dashboard/side-drawer";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { fetchEligibleRiders } from "@/lib/dashboard-mock";
 import type { EligibleRider } from "@/types/dashboard";
-import { cn } from "@/lib/utils";
 
 export interface ReassignRiderDrawerProps {
   open: boolean;
@@ -100,28 +109,38 @@ export function ReassignRiderDrawer({
       open={open}
       onOpenChange={onOpenChange}
       widthPx={DRAWER_WIDTH_PX.default}
-      title="Reassign Rider"
+      // VISUAL-QA (fix F): title is "Assign Rider" INSIDE the drawer (the
+      // "Reassign" naming was dropped here; the Order-details trigger button label
+      // logic — "Assign Order" vs "Reassign Order" — stays as-is).
+      title="Assign Rider"
       description={contextLabel}
       footer={
         <div className="flex items-center justify-end gap-3">
+          {/* VISUAL-QA: Cancel = green outline. */}
           <Button
             type="button"
             variant="outline"
+            className="border-brand-500 text-brand-500 hover:bg-brand-50"
             onClick={() => onOpenChange(false)}
           >
             Cancel
           </Button>
+          {/* VISUAL-QA: confirm label "Assign" = solid brand-green, enabled once a
+              rider is chosen. */}
           <Button
             type="button"
+            className="bg-brand-500 text-status-fg hover:bg-brand-400"
             onClick={handleConfirm}
             disabled={!selectedId || submitting}
           >
-            {submitting ? "Reassigning…" : "Confirm"}
+            {submitting ? "Assigning…" : "Assign"}
           </Button>
         </div>
       }
     >
-      {/* Eligible-rider single-select list (OQ-6: exact row layout inferred). */}
+      {/* VISUAL-QA (fix F): body is a single labeled "Rider" field with a Select
+          dropdown of eligible riders (screenshot beats spec — the spec's radio
+          card list reading of frame 566:32950 was corrected by visual QA). */}
       {riders === null ? (
         // OQ-5: loading state not designed.
         <p className="py-6 text-center text-[13px] text-text-grey">Loading riders…</p>
@@ -131,62 +150,29 @@ export function ReassignRiderDrawer({
           No eligible riders available.
         </p>
       ) : (
-        <fieldset>
-          <legend className="sr-only">Select a rider to reassign</legend>
-          <ul className="flex flex-col gap-2">
-            {riders.map((rider) => {
-              const selected = rider.id === selectedId;
-              return (
-                <li key={rider.id}>
-                  <label
-                    className={cn(
-                      "flex cursor-pointer items-center gap-3 rounded-md border p-3 transition-colors",
-                      selected
-                        ? "border-brand-500 bg-brand-50"
-                        : "border-grey-200 hover:bg-grey-50",
-                      "focus-within:ring-2 focus-within:ring-brand-500",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="eligible-rider"
-                      value={rider.id}
-                      checked={selected}
-                      onChange={() => setSelectedId(rider.id)}
-                      className="sr-only"
-                    />
-                    {/* Avatar (initials) */}
-                    <span
-                      aria-hidden="true"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-bold text-brand-500"
-                    >
-                      {rider.initials}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-foreground">
-                        {rider.name}
-                      </span>
-                      <span className="block truncate text-xs text-text-secondary">
-                        {rider.phone} · Idle {rider.idleSinceDisplay}
-                      </span>
-                    </span>
-                    {/* Selection indicator (not color-only — a check icon). */}
-                    <span
-                      className={cn(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                        selected
-                          ? "border-brand-500 bg-brand-500 text-status-fg"
-                          : "border-grey-200 text-transparent",
-                      )}
-                    >
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                    </span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </fieldset>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="reassign-rider-select" className="text-sm text-text-secondary">
+            Rider
+          </Label>
+          <Select
+            value={selectedId ?? undefined}
+            onValueChange={(value) => setSelectedId(value)}
+          >
+            <SelectTrigger
+              id="reassign-rider-select"
+              aria-label="Select a rider to assign"
+            >
+              <SelectValue placeholder="Select a rider" />
+            </SelectTrigger>
+            <SelectContent>
+              {riders.map((rider) => (
+                <SelectItem key={rider.id} value={rider.id}>
+                  {rider.name} · {rider.phone} · Idle {rider.idleSinceDisplay}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       )}
     </SideDrawer>
   );

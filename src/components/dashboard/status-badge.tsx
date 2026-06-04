@@ -105,6 +105,14 @@ export interface StatusBadgeProps {
   status: BadgeStatus;
   /** Override the rendered label (defaults to the status string itself). */
   label?: string;
+  /**
+   * ADDITIVE (fix C, Logs §5.8): "solid" forces a soft/tinted badge to render as a
+   * filled chip (solid bg + white fg) for the design's all-solid Logs badge
+   * treatment. Default (undefined) leaves the central STATUS_MAP treatment
+   * UNCHANGED — every existing render is unaffected. Only soft entries are
+   * affected; solid/text kinds already render as designed.
+   */
+  emphasis?: "solid";
   className?: string;
 }
 
@@ -113,7 +121,16 @@ export interface StatusBadgeProps {
  * map. Unknown statuses fall back to a neutral grey chip rather than throwing, so a
  * stray backend value never breaks a table row.
  */
-export function StatusBadge({ status, label, className }: StatusBadgeProps) {
+// Maps a soft badge's tinted fg token → a solid bg token for emphasis="solid".
+// Keeps the central map's soft treatment intact; only the local emphasis path
+// uses this (fix C). Falls back to the at-risk amber for unmapped soft colors.
+const SOFT_FG_TO_SOLID_BG: Record<string, string> = {
+  "text-status-atrisk": "bg-status-atrisk", // At Risk / Delayed → solid amber
+  "text-status-breach": "bg-status-breach", // Breach → solid red
+  "text-status-ontime": "bg-status-ontime", // On Time → solid green
+};
+
+export function StatusBadge({ status, label, emphasis, className }: StatusBadgeProps) {
   const style = STATUS_MAP[status] as StatusStyle | undefined;
   const text = label ?? status;
 
@@ -145,6 +162,14 @@ export function StatusBadge({ status, label, className }: StatusBadgeProps) {
     "inline-flex items-center justify-center rounded-sm px-2 py-[3px] text-xs font-medium whitespace-nowrap";
 
   if (style.kind === "soft") {
+    // ADDITIVE emphasis="solid" (fix C): render this soft badge as a filled chip
+    // (solid bg + white text) without touching the central map.
+    if (emphasis === "solid") {
+      const solidBg = SOFT_FG_TO_SOLID_BG[style.fg] ?? "bg-status-atrisk";
+      return (
+        <span className={cn(chipBase, solidBg, "text-status-fg", className)}>{text}</span>
+      );
+    }
     return <span className={cn(chipBase, style.bg, style.fg, className)}>{text}</span>;
   }
 

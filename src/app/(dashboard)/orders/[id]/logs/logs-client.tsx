@@ -61,13 +61,19 @@ export function LogsClient({ orderId, logs }: LogsClientProps) {
           // gap-comment(§5.8): empty/loading states undesigned (OQ-5).
           <p className="text-sm text-text-secondary">No events logged for this order yet.</p>
         ) : (
-          <ol role="list" className="mx-auto max-w-[1080px]">
-            {logs.map((entry, i) => (
-              <EventLogRow
-                key={entry.id}
-                entry={entry}
-                isLast={i === logs.length - 1}
-              />
+          // VISUAL-QA (fix C): a CONTINUOUS vertical timeline rail runs down the
+          // left gutter (outside the cards) connecting every row dot, like the
+          // design. The rail is a single absolutely-positioned line behind the
+          // per-row dots; rows sit in a left-padded column so the cards clear it.
+          <ol role="list" className="relative mx-auto max-w-[1080px] pl-6">
+            {/* Continuous rail: spans from the first dot to the last (inset so it
+                stops at the dot centers, not the list edges). */}
+            <span
+              aria-hidden="true"
+              className="absolute left-[3px] top-5 bottom-5 w-px bg-grey-200"
+            />
+            {logs.map((entry) => (
+              <EventLogRow key={entry.id} entry={entry} />
             ))}
           </ol>
         )}
@@ -78,25 +84,37 @@ export function LogsClient({ orderId, logs }: LogsClientProps) {
 
 // ─── EventLogRow (§3 BUILD, §5.8) ────────────────────────────────────────────
 /**
- * One timeline row: left rail (filled green dot + connector, §5.2 pattern) and a
- * grey rounded content card. Card content (exact per §5.8):
+ * One timeline row: a filled green dot sitting on the CONTINUOUS gutter rail
+ * (the rail itself is owned by the <ol> — fix C) and a grey rounded content card
+ * (grey-50 fill, no border — fix C). Card content (exact per §5.8):
  *   • Top line: "Order {id}" (body-2-bold) + right-aligned timestamp group
  *     (Clock icon + timestamp <time>, caption, text-grey).
  *   • Second line (left): Person icon + actor; "Rider:" + riderName; optional
  *     "Reason:" + reason.
  *   • Second line (right): StatusBadge.
  */
-function EventLogRow({ entry, isLast }: { entry: LogEntry; isLast: boolean }) {
-  return (
-    <li className="flex gap-3 pb-5 last:pb-0">
-      {/* Left rail: filled green dot + connector (§5.8 / reused §5.2 pattern). */}
-      <div className="flex flex-col items-center pt-4" aria-hidden="true">
-        <span className="size-2 shrink-0 rounded-full bg-brand-500" />
-        {!isLast && <span className="mt-1 w-px flex-1 bg-grey-200" />}
-      </div>
+function EventLogRow({ entry }: { entry: LogEntry }) {
+  // VISUAL-QA (fix C): emphasize the "soft" Logs status badges (At Risk / Delayed)
+  // as SOLID amber/honey fills per the design's all-solid badge treatment in these
+  // rows — via the additive StatusBadge `emphasis` prop, leaving the central
+  // STATUS_MAP soft treatment used elsewhere (e.g. Order details) unchanged.
+  const SOFT_LOG_STATUSES = ["At Risk", "Delayed"] as const;
+  const emphasis = (SOFT_LOG_STATUSES as readonly string[]).includes(entry.status)
+    ? ("solid" as const)
+    : undefined;
 
-      {/* Grey rounded content card. */}
-      <div className="min-w-0 flex-1 rounded-[length:var(--radius-panel)] border border-grey-200 bg-grey-50 p-4">
+  return (
+    <li className="relative flex pb-5 last:pb-0">
+      {/* Per-row dot, sitting ON the continuous gutter rail (rendered by the <ol>).
+          Positioned in the left padding column so cards clear it. */}
+      <span
+        aria-hidden="true"
+        className="absolute -left-6 top-4 size-2 rounded-full bg-brand-500 ring-2 ring-grey-100"
+      />
+
+      {/* VISUAL-QA (fix C): grey-50 card surface — fill only, NO border (design
+          drops the white+border for a flat grey panel). */}
+      <div className="min-w-0 flex-1 rounded-[length:var(--radius-panel)] bg-grey-50 p-4">
         {/* Top line: order id + timestamp. */}
         <div className="flex items-start justify-between gap-3">
           <p className="min-w-0 truncate text-base font-bold text-foreground">
@@ -137,7 +155,7 @@ function EventLogRow({ entry, isLast }: { entry: LogEntry; isLast: boolean }) {
           </p>
 
           <div className="shrink-0">
-            <StatusBadge status={entry.status} />
+            <StatusBadge status={entry.status} emphasis={emphasis} />
           </div>
         </div>
       </div>

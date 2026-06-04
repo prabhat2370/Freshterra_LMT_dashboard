@@ -66,9 +66,11 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
         title={rider.name}
         badges={
           <>
-            {/* Custom avatar-in-title (§5.5 note 2): initials, brand tint. */}
-            <Avatar className="h-8 w-8 bg-brand-50">
-              <AvatarFallback className="bg-brand-50 text-xs font-bold text-brand-500">
+            {/* Custom avatar-in-title (§5.5 note 2): initials.
+                VISUAL-QA (fix B): fill is an amber/honey tone (amber-50 tint +
+                honey text), not the prior grey-green brand tint. */}
+            <Avatar className="h-8 w-8 bg-amber-50">
+              <AvatarFallback className="bg-amber-50 text-xs font-bold text-honey">
                 {rider.initials}
               </AvatarFallback>
             </Avatar>

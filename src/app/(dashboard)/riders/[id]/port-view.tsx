@@ -12,8 +12,8 @@
 //              Management (Orders / Attendance tabs; Orders = 4-col DataTable
 //              with a Status StatusBadge cell; Attendance tab = §9 Q11 GAP →
 //              labeled placeholder).
-//      RIGHT — Today's Attendance card · Actions card hosting the Update
-//              Attendance drawer trigger (§5.6).
+//      RIGHT — Today's Attendance card · Actions card hosting the "Mark
+//              Attendance" drawer trigger (§5.6) + "Change Home store" action.
 //
 // The Update Attendance drawer is the BUILT shared component
 // (riders/update-attendance-drawer.tsx, 719px preset already applied) — imported,
@@ -25,7 +25,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as React from "react";
-import { Download, ChevronDown } from "lucide-react";
+import { Download } from "lucide-react";
 
 import { StatCard } from "@/components/dashboard/stat-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -65,8 +65,12 @@ export function PortView({ rider }: { rider: RiderDetail }) {
       id: "location",
       header: "Location",
       width: "30%",
+      // VISUAL-QA (fix B, PROPOSED): design shows Location values inside a neutral
+      // pill/badge in this column. Rendered as a grey-50 chip (neutral, token-only).
       cell: (row) => (
-        <span className="truncate text-text-secondary">{row.location}</span>
+        <span className="inline-flex max-w-full items-center truncate rounded-[length:var(--radius-chip)] bg-grey-50 px-2 py-1 text-xs text-text-secondary">
+          {row.location}
+        </span>
       ),
     },
     {
@@ -227,50 +231,53 @@ export function PortView({ rider }: { rider: RiderDetail }) {
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-sm text-text-secondary">Status</dt>
                 <dd>
-                  <StatusBadge status={rider.todayAttendance.status} />
+                  {/* VISUAL-QA (fix B): design copy shows "Present" in this badge.
+                      gap: the data model uses presence status "Active" (green) for
+                      a rider who is on shift today — map Active→"Present" for DISPLAY
+                      only (keeps the green treatment + the central status map intact). */}
+                  <StatusBadge
+                    status={rider.todayAttendance.status}
+                    label={
+                      rider.todayAttendance.status === "Active"
+                        ? "Present"
+                        : undefined
+                    }
+                  />
                 </dd>
               </div>
             </dl>
           </Card>
 
-          {/* Actions card (§5.5 NEW) — Update Attendance trigger (opens §5.6
-              drawer) + Home Store selector + a second action button. */}
+          {/* Actions card (§5.5 NEW) — VISUAL-QA (fix B): two buttons per design,
+              NO black fills:
+                • outline-green "Mark Attendance" → opens the §5.6 drawer (was a
+                  black-filled "Update Attendance" — label + treatment corrected
+                  by screenshot QA).
+                • filled brand-green primary "Change Home store for today" (no-op
+                  — interaction not designed; gap-commented).
+              The prior pure-display Home Store chevron selector + secondary "View
+              Full History" button were not in the design and are removed. */}
           <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
             <h2 className="mb-4 text-base font-bold text-foreground">Actions</h2>
             <div className="flex flex-col gap-3">
-              {/* Primary trigger → opens the BUILT UpdateAttendanceDrawer (§5.6). */}
+              {/* VISUAL-QA: outline-green, opens the BUILT UpdateAttendanceDrawer
+                  (§5.6). Label "Mark Attendance" per design copy. */}
               <Button
                 type="button"
-                className="w-full"
+                variant="outline"
+                className="w-full border-brand-500 text-brand-500 hover:bg-brand-50"
                 onClick={() => setAttendanceOpen(true)}
               >
-                Update Attendance
+                Mark Attendance
               </Button>
 
-              {/* Home Store selector (§5.5: "Megamart Store…" + chevron).
-                  gap: store-switch interaction not designed → pure-display
-                  button echoing the rider's home store, unwired. */}
-              <button
+              {/* VISUAL-QA: filled brand-green primary. gap: "Change Home store
+                  for today" interaction not designed → no-op. */}
+              <Button
                 type="button"
-                className={cn(
-                  "flex h-10 w-full items-center justify-between gap-2 rounded-md",
-                  "border border-grey-200 bg-background px-3 text-sm text-text-secondary",
-                  "transition-colors hover:bg-grey-50",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-                )}
+                className="w-full bg-brand-500 text-status-fg hover:bg-brand-400"
               >
-                <span className="truncate">{rider.homeStore}</span>
-                <ChevronDown
-                  className="h-4 w-4 shrink-0 text-text-grey"
-                  aria-hidden="true"
-                />
-              </button>
-
-              {/* Second action button (§5.5 `585:34092`). Label/action not
-                  captured in metadata → rendered as an outline secondary action
-                  ("View Full History"); gap-commented, unwired. */}
-              <Button type="button" variant="outline" className="w-full">
-                View Full History
+                Change Home store for today
               </Button>
             </div>
           </Card>

@@ -6,13 +6,18 @@
 // Renders (per §5.7, in order):
 //   • TopBar variant="detail", title "Settings", back → /dashboard (§5.10:
 //     design back-arrow has no explicit target → PROPOSED /dashboard).
-//   • A single bordered Settings card containing three toggle-gated sections:
-//       A — Dispatch Settings (Switch) → Breach Threshold % (20, "%"),
-//           Second Breach Threshold % (40, "%"), Auto-Assignment Timeout (40, "%").
-//       B — Value Based OTP    (Switch) → Value based OTP (500, "₹").
-//       C — Geofence           (Switch) → Geofence Radius (500, "meters").
-//   • Save button (filled brand green, bottom-left of the card) →
-//     saveDispatchSettings → sonner toast.
+//   • A single bordered Settings card spanning the full content area (~1180px @
+//     1440 viewport — VISUAL-QA fix A), containing three toggle-gated sections:
+//       A — Dispatch Settings (Switch) → Breach Threshold % (20, "%") +
+//           Second Breach Threshold % (40, "%") side-by-side, then
+//           Auto-Assignment Timeout (40, "%") on its own row below.
+//       B/C — Value Based OTP (Switch) → Value based OTP (500, "₹") and
+//           Geofence (Switch) → Geofence Radius (500, "meters") rendered as TWO
+//           side-by-side section columns; each toggle inline beside its label.
+//   • Save button (solid brand-green, white label + save/floppy icon, ~w-40,
+//     bottom-left of the card) → saveDispatchSettings → sonner toast.
+//   • VISUAL-QA fix A: full-width horizontal divider rules between sections were
+//     REMOVED (design separates sections with whitespace only).
 //
 // Tokens only — brand-500/grey-200/text-secondary/etc.; no raw hex, no arbitrary
 // [Npx]. ui/Switch is neutral-black by default; recolored to brand green here
@@ -32,6 +37,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
+import { Save } from "lucide-react";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -99,7 +105,11 @@ function NumericField({ id, label, suffix, value, disabled, onChange }: NumericF
   );
 }
 
-// ── A toggle-gated section: heading + Switch, then gated fields (§5.7). ────────
+// ── A toggle-gated section: heading + INLINE Switch, then gated fields (§5.7).
+// VISUAL-QA (fix A): the Switch sits inline near the section label (gap-2), not
+// pushed to the far card edge (was justify-between). Fields layout is supplied by
+// the caller via `children` so Dispatch (2-up + 1 below) and the OTP/Geofence
+// columns (single field) can each own their grid.
 interface SectionProps {
   title: string;
   enabled: boolean;
@@ -112,7 +122,8 @@ interface SectionProps {
 function Section({ title, enabled, onToggle, switchId, children }: SectionProps) {
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+      {/* VISUAL-QA: toggle inline beside the label (design), not far-edge. */}
+      <div className="flex items-center gap-3">
         <Label htmlFor={switchId} className="text-base font-bold text-foreground">
           {title}
         </Label>
@@ -125,7 +136,7 @@ function Section({ title, enabled, onToggle, switchId, children }: SectionProps)
         />
       </div>
       {/* §9 Q5: fields disabled (not hidden) when the section is off. */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">{children}</div>
+      {children}
     </section>
   );
 }
@@ -160,88 +171,101 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
       <TopBar variant="detail" title="Settings" backHref="/dashboard" />
 
       <main className="min-h-0 flex-1 overflow-y-auto p-6">
-        {/* §5.7 region 3: single bordered Settings card. */}
-        <Card className="max-w-3xl rounded-[length:var(--radius-panel)] p-6 shadow-none">
+        {/* §5.7 region 3 / VISUAL-QA (fix A): single bordered Settings card spanning
+            the full content area (~1180px at the 1440 viewport). No full-width
+            horizontal divider rules between sections (design uses whitespace). */}
+        <Card className="mx-auto w-full max-w-[1180px] rounded-[length:var(--radius-panel)] p-6 shadow-none">
           <div className="flex flex-col gap-8">
-            {/* Section A — Dispatch Settings (§5.7) */}
+            {/* Section A — Dispatch Settings (§5.7).
+                VISUAL-QA: Breach Threshold % + Second Breach Threshold % sit
+                side-by-side; Auto-Assignment Timeout is on its own row below. */}
             <Section
               title="Dispatch Settings"
               switchId="dispatch-toggle"
               enabled={settings.dispatchEnabled}
               onToggle={(v) => update("dispatchEnabled", v)}
             >
-              <NumericField
-                id="breach-threshold"
-                label="Breach Threshold %"
-                suffix="%"
-                value={settings.breachThresholdPct}
-                disabled={!settings.dispatchEnabled}
-                onChange={(v) => update("breachThresholdPct", v)}
-              />
-              <NumericField
-                id="second-breach-threshold"
-                label="Second Breach Threshold %"
-                suffix="%"
-                value={settings.secondBreachThresholdPct}
-                disabled={!settings.dispatchEnabled}
-                onChange={(v) => update("secondBreachThresholdPct", v)}
-              />
-              <NumericField
-                id="auto-assign-timeout"
-                label="Auto-Assignment Timeout"
-                suffix="%"
-                value={settings.autoAssignTimeoutPct}
-                disabled={!settings.dispatchEnabled}
-                onChange={(v) => update("autoAssignTimeoutPct", v)}
-              />
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <NumericField
+                    id="breach-threshold"
+                    label="Breach Threshold %"
+                    suffix="%"
+                    value={settings.breachThresholdPct}
+                    disabled={!settings.dispatchEnabled}
+                    onChange={(v) => update("breachThresholdPct", v)}
+                  />
+                  <NumericField
+                    id="second-breach-threshold"
+                    label="Second Breach Threshold %"
+                    suffix="%"
+                    value={settings.secondBreachThresholdPct}
+                    disabled={!settings.dispatchEnabled}
+                    onChange={(v) => update("secondBreachThresholdPct", v)}
+                  />
+                </div>
+                {/* Auto-Assignment Timeout on its own row below (constrained to
+                    one column width so it doesn't stretch full-card). */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <NumericField
+                    id="auto-assign-timeout"
+                    label="Auto-Assignment Timeout"
+                    suffix="%"
+                    value={settings.autoAssignTimeoutPct}
+                    disabled={!settings.dispatchEnabled}
+                    onChange={(v) => update("autoAssignTimeoutPct", v)}
+                  />
+                </div>
+              </div>
             </Section>
 
-            <div className="h-px w-full bg-grey-200" />
+            {/* Sections B + C — Value Based OTP and Geofence as two side-by-side
+                section columns (VISUAL-QA), each with its own inline toggle. */}
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+              <Section
+                title="Value Based OTP"
+                switchId="otp-toggle"
+                enabled={settings.otpEnabled}
+                onToggle={(v) => update("otpEnabled", v)}
+              >
+                <NumericField
+                  id="value-based-otp"
+                  label="Value based OTP"
+                  suffix="₹"
+                  value={settings.valueBasedOtpAmount}
+                  disabled={!settings.otpEnabled}
+                  onChange={(v) => update("valueBasedOtpAmount", v)}
+                />
+              </Section>
 
-            {/* Section B — Value Based OTP (§5.7) */}
-            <Section
-              title="Value Based OTP"
-              switchId="otp-toggle"
-              enabled={settings.otpEnabled}
-              onToggle={(v) => update("otpEnabled", v)}
-            >
-              <NumericField
-                id="value-based-otp"
-                label="Value based OTP"
-                suffix="₹"
-                value={settings.valueBasedOtpAmount}
-                disabled={!settings.otpEnabled}
-                onChange={(v) => update("valueBasedOtpAmount", v)}
-              />
-            </Section>
+              <Section
+                title="Geofence"
+                switchId="geofence-toggle"
+                enabled={settings.geofenceEnabled}
+                onToggle={(v) => update("geofenceEnabled", v)}
+              >
+                <NumericField
+                  id="geofence-radius"
+                  label="Geofence Radius"
+                  suffix="meters"
+                  value={settings.geofenceRadiusMeters}
+                  disabled={!settings.geofenceEnabled}
+                  onChange={(v) => update("geofenceRadiusMeters", v)}
+                />
+              </Section>
+            </div>
 
-            <div className="h-px w-full bg-grey-200" />
-
-            {/* Section C — Geofence (§5.7) */}
-            <Section
-              title="Geofence"
-              switchId="geofence-toggle"
-              enabled={settings.geofenceEnabled}
-              onToggle={(v) => update("geofenceEnabled", v)}
-            >
-              <NumericField
-                id="geofence-radius"
-                label="Geofence Radius"
-                suffix="meters"
-                value={settings.geofenceRadiusMeters}
-                disabled={!settings.geofenceEnabled}
-                onChange={(v) => update("geofenceRadiusMeters", v)}
-              />
-            </Section>
-
-            {/* §5.7 Save — filled brand green, bottom-left of the card. */}
+            {/* §5.7 Save — VISUAL-QA: solid brand-green w/ white label + save
+                (floppy) icon, ~w-40. Disabled-until-dirty kept; disabled = opacity
+                treatment of the SAME shape (default Button disabled:opacity-50). */}
             <div className="flex">
               <Button
                 type="button"
                 onClick={handleSave}
                 disabled={saving || !dirty}
-                className="bg-brand-500 text-white hover:bg-brand-500/90"
+                className="w-40 bg-brand-500 text-white hover:bg-brand-500/90"
               >
+                <Save className="h-4 w-4" aria-hidden="true" />
                 {saving ? "Saving…" : "Save"}
               </Button>
             </div>

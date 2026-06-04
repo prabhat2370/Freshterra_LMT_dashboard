@@ -172,7 +172,7 @@ export const DEFAULT_RIDER_FILTERS: RiderRosterFilters = {
   onboarding: "",
   status:     "",
   page:       1,
-  pageSize:   10,
+  pageSize:   13, // VISUAL-QA (fix D): default roster page size is 13 (spec §5.4 + design).
 };
 
 /** Top-of-page KPI strip on Rider management (spec §5.4, 5 cards) */

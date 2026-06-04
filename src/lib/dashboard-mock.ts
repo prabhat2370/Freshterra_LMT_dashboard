@@ -70,9 +70,15 @@ export const MOCK_ORDERS: Order[] = [
     rider: { id: "R01", name: "Rajesh Kumar", phone: "+91 9034565762" },
     status: "To be Packed",
     items: [{ name: "Frozen Peas 500g", qty: 2 }, { name: "Ice Cream 1L", qty: 1 }],
+    // VISUAL-QA (fix E): enriched to the design's filled timeline steps — Order
+    // Placed / Packing Started / Assigned to Rider / Out for Delivery (with
+    // plausible times). The trailing "Expected Delivery" hollow/future step is
+    // rendered separately by the page from `eta` (16 Jul, 09:45 PM). Types unchanged.
     timeline: [
-      { event: "Order Placed", time: "09:03 PM", actor: "system" },
-      { event: "To be Packed", time: "09:03 PM", actor: "system" },
+      { event: "Order Placed",     time: "09:03 PM", actor: "system" },
+      { event: "Packing Started",  time: "09:07 PM", actor: "system" },
+      { event: "Assigned to Rider", time: "09:14 PM", actor: "system" },
+      { event: "Out for Delivery", time: "09:21 PM", actor: "rider"  },
     ],
   },
   {

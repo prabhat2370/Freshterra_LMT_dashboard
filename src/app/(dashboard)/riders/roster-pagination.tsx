@@ -14,7 +14,9 @@
 import { ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
+// VISUAL-QA (fix D): 13 is the design/spec §5.4 default and the first option, so
+// the page-size select has a matching <option> for the default pageSize.
+const PAGE_SIZE_OPTIONS = [13, 25, 50] as const;
 
 export function RosterPagination({
   page,
