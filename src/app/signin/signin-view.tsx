@@ -4,20 +4,18 @@
 // SignInView — client view for the Sign in screen (spec §5.9).
 //
 // Split layout (frame `1027:24239`):
-//   • Left banner (~830px): full-bleed farm hero photo + overlay tint + centered
-//     FreshTerra wordmark. ASSETS NOT EXPORTED (the photo `1039:25445` + wordmark
-//     `1039:25447` are Figma nodes; no asset in the repo) → rendered as a
-//     brand-token gradient placeholder with a text wordmark + gap comment. Swap
-//     for next/image when the exported assets land (asset-export task, §5.9).
+//   • Left banner (~830px): full-bleed farm hero photo (`1039:25445`, exported to
+//     public/signin-hero.png) with the white script FreshTerra wordmark
+//     (`1039:25447`, public/freshterra-wordmark.png) overlaid centered-left, per
+//     the Figma frame. Both rendered via next/image.
 //   • Right form column (~610px; form block 376px): "Welcome" heading,
 //     "Sign in to your account to continue" sub, Email + Password boxed inputs,
 //     full-width "Sign in" filled-green button.
 //
 // On submit (mock signIn): ok → router.push("/dashboard").
 //
-// Tokens only — brand-500/brand-800/grey-200/text-secondary/etc. The hero too:
-// no raw hex (gradient uses brand tokens). ui/Button is neutral-black by default
-// → recolored brand green via a token className.
+// Tokens only — brand-500/grey-200/text-secondary/etc. ui/Button is neutral-black
+// by default → recolored brand green via a token className.
 //
 // a11y: labeled inputs (htmlFor/id), autocomplete attrs (email / current-password),
 // type="submit" button inside a <form> with onSubmit (Enter submits).
@@ -28,10 +26,10 @@
 //    { ok:false } (i.e. empty credentials), and a "Signing in…" button label
 //    while pending. No designed error styling — uses status-breach token.
 //  - §9 Q10: MOCK-ONLY, no real auth/session, NO route guard (see page.tsx).
-//  - Hero photo + wordmark assets not exported → placeholder (see above).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as React from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,24 +68,46 @@ export function SignInView() {
 
   return (
     <div className="flex min-h-screen w-full">
-      {/* ── Left banner (~830px) — hero photo placeholder + wordmark (§5.9). ──
-          GAP: real hero photo `1039:25445` + wordmark PNG `1039:25447` not
-          exported. Brand-token gradient placeholder with text wordmark stands
-          in; replace with <Image> once assets are exported. */}
-      <div
-        className="relative hidden w-[830px] shrink-0 items-center justify-center bg-brand-500 lg:flex"
-        role="img"
-        aria-label="FreshTerra farm imagery"
-      >
-        {/* Overlay tint (`1039:25446`) — darken toward brand-800 for contrast. */}
+      {/* ── Left banner (~830px) — farm hero photo + script wordmark (§5.9). ──
+          Hero photo `1039:25445` (public/signin-hero.png) fills the panel;
+          the white script wordmark `1039:25447` (public/freshterra-wordmark.png,
+          318×109, transparent PNG) overlays it centered-left per the Figma frame. */}
+      <div className="relative hidden w-[830px] shrink-0 overflow-hidden lg:block">
+        {/* Decorative hero photo — alt="" + aria-hidden (the wordmark below
+            carries the brand name; the photo conveys no extra info to AT). */}
+        <Image
+          src="/signin-hero.png"
+          alt=""
+          aria-hidden="true"
+          fill
+          priority
+          sizes="830px"
+          className="object-cover"
+        />
+        {/* Localized legibility scrim — the white script sits over the brightest,
+            most sunlit region of the photo, so a soft neutral radial darken
+            (not a brand color) sits directly behind the wordmark to lift contrast
+            while keeping the rest of the photo untouched and dominant. Centered on
+            the wordmark box (Figma: x≈256/830, y≈430/969). */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-br from-brand-500 to-brand-800"
+          className="absolute left-[256px] top-[430px] z-[5] h-[109px] w-[318px] scale-[1.9] rounded-full bg-[radial-gradient(closest-side,rgba(0,0,0,0.55),transparent)] blur-md"
         />
-        {/* Centered wordmark placeholder (`1039:25447`, ~318×109). */}
-        <span className="relative z-10 text-4xl font-bold tracking-tight text-white">
-          FreshTerra
-        </span>
+        {/* Script wordmark overlay, positioned centered-left per the frame
+            (Figma: x≈256/830, y≈430/969; ~318px wide in the design).
+            Uses the repo's real high-res script logo (public/logo.png,
+            transparent) rendered WHITE via brightness-0+invert — the direct
+            Figma export of node 1039:25447 flattened to a solid white box
+            (white script on white canvas), so the filtered real logo is the
+            faithful asset. Drop-shadow separates it from the photo. */}
+        <Image
+          src="/logo.png"
+          alt="FreshTerra"
+          width={1248}
+          height={593}
+          priority
+          className="absolute left-[256px] top-[400px] z-10 h-auto w-[318px] brightness-0 invert [filter:brightness(0)_invert(1)_drop-shadow(0_2px_6px_rgba(0,0,0,0.5))]"
+        />
       </div>
 
       {/* ── Right form column (~610px; form block 376px) (§5.9). ── */}
