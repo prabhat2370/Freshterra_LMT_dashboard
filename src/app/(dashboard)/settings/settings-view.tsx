@@ -78,13 +78,9 @@ function NumericField({ id, label, suffix, value, disabled, onChange }: NumericF
       >
         {label}
       </Label>
-      <div
-        className={cn(
-          "flex items-center rounded-md border border-grey-200 bg-background",
-          "focus-within:ring-1 focus-within:ring-brand-500",
-          disabled && "opacity-50",
-        )}
-      >
+      {/* VISUAL-QA (ST-02): the unit suffix sits OUTSIDE the bordered input box,
+          to its right with gap 8 (was rendered inside the border). */}
+      <div className={cn("flex items-center gap-2", disabled && "opacity-50")}>
         <Input
           id={id}
           type="number"
@@ -93,11 +89,10 @@ function NumericField({ id, label, suffix, value, disabled, onChange }: NumericF
           value={Number.isNaN(value) ? "" : value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value === "" ? NaN : Number(e.target.value))}
-          // Strip the Input's own border/ring — the wrapper owns them so the
-          // suffix sits flush inside one bordered box (§5.7 boxed input + suffix).
-          className="border-0 bg-transparent shadow-none focus-visible:ring-0"
+          // VISUAL-QA (ST-05): input value is Manrope Bold 12 (was regular 16).
+          className="flex-1 border-grey-200 text-xs font-bold focus-visible:ring-brand-500"
         />
-        <span className="shrink-0 px-3 text-sm text-text-grey" aria-hidden="true">
+        <span className="shrink-0 text-sm text-text-grey" aria-hidden="true">
           {suffix}
         </span>
       </div>
@@ -170,7 +165,9 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
       {/* §5.7 region 2: detail TopBar — title only, back only (no right controls). */}
       <TopBar variant="detail" title="Settings" backHref="/dashboard" />
 
-      <main className="min-h-0 flex-1 overflow-y-auto p-6">
+      {/* VISUAL-QA (ST-03): Settings frame bg is #f8f8f8 (grey-75) — this screen
+          intentionally differs from the other screens' #f3f4f6 page bg. */}
+      <main className="min-h-0 flex-1 overflow-y-auto bg-grey-75 p-6">
         {/* §5.7 region 3 / VISUAL-QA (fix A): single bordered Settings card spanning
             the full content area (~1180px at the 1440 viewport). No full-width
             horizontal divider rules between sections (design uses whitespace). */}
@@ -259,11 +256,13 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                 (floppy) icon, ~w-40. Disabled-until-dirty kept; disabled = opacity
                 treatment of the SAME shape (default Button disabled:opacity-50). */}
             <div className="flex">
+              {/* VISUAL-QA (ST-06 / ST-07): label Manrope Bold 14, color #fcfaf5;
+                  button ~164×40 (h-10). */}
               <Button
                 type="button"
                 onClick={handleSave}
                 disabled={saving || !dirty}
-                className="w-40 bg-brand-500 text-white hover:bg-brand-500/90"
+                className="h-10 w-40 bg-brand-500 text-sm font-bold text-[#fcfaf5] hover:bg-brand-500/90"
               >
                 <Save className="h-4 w-4" aria-hidden="true" />
                 {saving ? "Saving…" : "Save"}

@@ -437,12 +437,18 @@ export default function DashboardPage() {
                 >
                   <ChevronRight className="h-3 w-3" />
                 </button>
-                <div className="relative">
-                  <select className="h-6 appearance-none rounded-md border border-grey-200 bg-card pl-2 pr-5 text-[11px] text-text-secondary focus:outline-none">
-                    <option value={10}>10</option>
-                    <option value={25}>25</option>
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-1 top-1/2 h-2.5 w-2.5 -translate-y-1/2 text-text-grey" />
+                {/* VISUAL-QA (EH-03): per-page is plain text + chevron with a
+                    brand-500 (#18532f) underline — NOT a bordered select box
+                    (matches the orders-pagination treatment). */}
+                <div className="flex flex-col items-center gap-[3px]">
+                  <div className="flex items-center gap-1">
+                    <select className="appearance-none bg-transparent text-[11px] text-text-secondary focus:outline-none">
+                      <option value={10}>10</option>
+                      <option value={25}>25</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none h-2.5 w-2.5 text-text-secondary" />
+                  </div>
+                  <div className="h-px w-[28px] rounded-full bg-brand-500" />
                 </div>
               </div>
 

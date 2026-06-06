@@ -92,7 +92,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
           {/* Customer Details (§5.2: Name / Number / Location grid).
               Number is not on the canonical Order type (§6) → GAP, omitted; we
               render Name + Location from available fields. */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-base font-bold text-foreground">
               Customer Details
             </h2>
@@ -106,7 +106,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
           </Card>
 
           {/* Assigned Rider (§5.2: Name / Number). Null → Unassigned (§5.1 copy). */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-base font-bold text-foreground">
               Assigned Rider
             </h2>
@@ -129,7 +129,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
               design's thumbnail/price columns have no backing data → omitted,
               gap-commented). Footer shows Total Qty + Total Amount (orderValue);
               Total Weight has no field → omitted. */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-base font-bold text-foreground">
               Order Items ({order.items.length})
             </h2>
@@ -175,14 +175,17 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
           {order.monitoringStatus !== "On Time" && (
             <div
               role="status"
-              className="flex gap-3 rounded-[length:var(--radius-panel)] border border-amber-200 bg-amber-50 p-4"
+              // VISUAL-QA (OD-03 / OD-11): white bg, full 1px border + 4px left
+              // accent in honey #e39b08, headline text honey (was amber-50 tint /
+              // amber-200 border / 1px / dark headline).
+              className="flex gap-3 rounded-[length:var(--radius-panel)] border border-honey border-l-4 bg-background p-4"
             >
               <AlertTriangle
                 className="h-5 w-5 shrink-0 text-honey"
                 aria-hidden="true"
               />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-foreground">
+                <p className="text-sm font-bold text-honey">
                   {/* gap-comment(§6): delay minutes not in data; copy generalized
                       from the §5.2 design string "Order is +18 min behind schedule". */}
                   Order is behind schedule
@@ -207,7 +210,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
 
           {/* Order Timeline (§5.2: vertical dots, filled = done, last hollow =
               future). Rendered as an ORDERED LIST (a11y / CONSTRAINTS). */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-bold text-foreground">
                 Order Timeline

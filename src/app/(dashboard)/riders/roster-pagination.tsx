@@ -34,12 +34,31 @@ export function RosterPagination({
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const canPrev = page > 1;
   const canNext = page < totalPages;
+  // VISUAL-QA (RM-02): design shows a brand scroll/progress bar above the
+  // pagination row — track brand-50 (#e8eeea), fill brand-800 (#0d2e1a). It is a
+  // horizontal-scroll indicator, not a page counter; the design renders a partial
+  // fill (~747/1024 ≈ 73%). With one page there is no scroll state to drive it, so
+  // we render the design's representative ~73% fill rather than a misleading 100%.
+  const progressPct =
+    totalPages <= 1 ? 73 : Math.min(100, (page / totalPages) * 100);
 
   return (
-    <nav
-      aria-label="Roster pagination"
-      className="flex h-12 items-center justify-center gap-4 border-t border-grey-100 bg-card"
-    >
+    <div className="bg-card">
+      {/* VISUAL-QA (RM-02): brand progress bar (h7) above the pagination row. */}
+      <div
+        className="mx-4 h-[7px] overflow-hidden rounded-full bg-brand-50"
+        role="presentation"
+        aria-hidden="true"
+      >
+        <div
+          className="h-full rounded-full bg-brand-800 transition-[width]"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+      <nav
+        aria-label="Roster pagination"
+        className="flex h-12 items-center justify-center gap-4 bg-card"
+      >
       <span className="text-sm font-normal leading-none text-text-secondary">Page</span>
 
       <button
@@ -92,7 +111,8 @@ export function RosterPagination({
           <ChevronDown className="pointer-events-none h-3 w-3 text-text-grey" aria-hidden="true" />
         </div>
         <div className="h-px w-[42px] rounded-full bg-brand-500" />
-      </div>
-    </nav>
+        </div>
+      </nav>
+    </div>
   );
 }

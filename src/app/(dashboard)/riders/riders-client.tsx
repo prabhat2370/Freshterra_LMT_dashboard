@@ -283,10 +283,13 @@ export function RidersClient() {
           ))}
         </div>
 
-        {/* Roster card: header (title + Download) + table. */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[length:var(--radius-lg)] border border-grey-200 bg-card">
-          <div className="flex shrink-0 items-center justify-between px-4 py-3">
-            <h2 className="text-base font-bold leading-5 text-foreground">Riders</h2>
+        {/* Roster card: header (Download) + table.
+            VISUAL-QA (RM-04): card radius 12 (rounded-xl / --radius-panel; was 8). */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
+          {/* VISUAL-QA (RM-05): the "Riders" card title is NOT in the design (the
+              table starts at the column headers) — removed. The Download action
+              stays, right-aligned. */}
+          <div className="flex shrink-0 items-center justify-end px-4 py-3">
             {/* §5.4 top-right Download icon btn. (gap: export action not wired —
                 OQ-5; no export behavior designed.) */}
             <Button

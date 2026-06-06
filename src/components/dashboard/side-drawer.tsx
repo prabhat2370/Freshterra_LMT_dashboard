@@ -31,8 +31,9 @@ import { cn } from "@/lib/utils";
  * via `widthPx` for anything else.
  */
 export const DRAWER_WIDTH_PX = {
-  /** §3 reassign / order-detail panel. */
-  default: 700, // px
+  /** §3 reassign / order-detail panel.
+   *  VISUAL-QA (RD-06): design truth is 719px (architect ~700 superseded). */
+  default: 719, // px
   /**
    * §5.6 Update Attendance form drawer. 719px = the §5.6/§9 design value for the
    * Port View overlay (`585:34094`). Supervisor ruled FOLLOW THE DESIGN (§9), so
@@ -89,14 +90,20 @@ export function SideDrawer({
         // w-full lets it shrink on narrow viewports; maxWidth pins the design px.
         style={{ width: `${widthPx}px`, maxWidth: "100vw" }}
         className={cn(
-          "flex w-full flex-col gap-0 p-0",
+          // VISUAL-QA (RD-07): drop the generic shadcn panel elevation
+          // (shadow-lg) — the design has NO panel-root shadow; only the sticky
+          // footer carries a separator drop-shadow (applied below).
+          "flex w-full flex-col gap-0 p-0 shadow-none",
           className,
         )}
       >
         {/* Header — title + optional description. The close X is provided by
             SheetContent (top-right). */}
         <SheetHeader className="shrink-0 space-y-1 border-b border-grey-200 px-6 py-4 text-left">
-          <SheetTitle className="text-base font-bold leading-5 text-foreground">
+          {/* VISUAL-QA (RD-01 / AD-02 / AD-09): drawer title is Manrope SemiBold
+              (600) 24px in pure black — overrides shadcn SheetTitle's default
+              text-lg/16 font-semibold which was inheriting too small + off-black. */}
+          <SheetTitle className="text-2xl font-semibold leading-normal text-black">
             {title}
           </SheetTitle>
           {description ? (
@@ -109,9 +116,14 @@ export function SideDrawer({
         {/* Content slot — scrolls. */}
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
 
-        {/* Sticky footer action slot. */}
+        {/* Sticky footer action slot.
+            VISUAL-QA (RD-07 / AD-06): footer carries a design drop-shadow
+            8px 0 4px rgba(0,0,0,0.16) as a separator (provenance: Figma
+            footerButtons.dropShadow). Expressed as an arbitrary shadow value. */}
         {footer ? (
-          <div className="shrink-0 border-t border-grey-200 px-6 py-4">{footer}</div>
+          <div className="shrink-0 border-t border-grey-200 px-6 py-4 shadow-[8px_0_4px_rgba(0,0,0,0.16)]">
+            {footer}
+          </div>
         ) : null}
       </SheetContent>
     </Sheet>

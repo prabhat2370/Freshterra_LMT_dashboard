@@ -106,9 +106,10 @@ export function PortView({ rider }: { rider: RiderDetail }) {
         {/* ── LEFT COLUMN ─────────────────────────────────────────────────── */}
         <div className="flex min-w-0 flex-col gap-4">
           {/* Rider profile — 12-field InfoFieldGrid, 3 cols × 4 rows (§5.5). */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
+            {/* VISUAL-QA (PV-08): sentence case "Rider profile". */}
             <h2 className="mb-4 text-base font-bold text-foreground">
-              Rider Profile
+              Rider profile
             </h2>
             <InfoFieldGrid
               fields={[
@@ -130,7 +131,7 @@ export function PortView({ rider }: { rider: RiderDetail }) {
 
           {/* Performance (Last 30 Days) — 4 KPI cards incl. Failed (§5.5
               CORRECTED from 3). */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-base font-bold text-foreground">
               Performance (Last 30 Days)
             </h2>
@@ -144,7 +145,7 @@ export function PortView({ rider }: { rider: RiderDetail }) {
 
           {/* Management — heading + Download btn + Orders/Attendance tabs +
               DataTable (§5.5). */}
-          <Card className="flex flex-col rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="flex flex-col rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-bold text-foreground">Management</h2>
               {/* §5.5 Download icon btn. gap: export action not designed/wired. */}
@@ -217,7 +218,7 @@ export function PortView({ rider }: { rider: RiderDetail }) {
         <div className="flex flex-col gap-4">
           {/* Today's Attendance card (§5.5 NEW) — label/value rows (NOT
               StatCard, per §5.5 component mapping). */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-base font-bold text-foreground">
               Today&apos;s Attendance
             </h2>
@@ -257,7 +258,7 @@ export function PortView({ rider }: { rider: RiderDetail }) {
                   — interaction not designed; gap-commented).
               The prior pure-display Home Store chevron selector + secondary "View
               Full History" button were not in the design and are removed. */}
-          <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-base font-bold text-foreground">Actions</h2>
             <div className="flex flex-col gap-3">
               {/* VISUAL-QA: outline-green, opens the BUILT UpdateAttendanceDrawer
@@ -311,7 +312,9 @@ function InfoFieldGrid({
     <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
       {fields.map(({ label, value }) => (
         <div key={label} className="min-w-0">
-          <dt className="text-xs font-normal text-text-grey">{label}</dt>
+          {/* VISUAL-QA (PV-09): Rider-profile field labels are BLACK (the
+              design's black/grey asymmetry vs the grey Attendance labels). */}
+          <dt className="text-xs font-normal text-black">{label}</dt>
           <dd className="mt-1 break-words text-sm font-bold text-foreground">
             {value}
           </dd>

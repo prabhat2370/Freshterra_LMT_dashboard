@@ -31,7 +31,7 @@ export function OrderActions({ orderId, riderName }: OrderActionsProps) {
   };
 
   return (
-    <Card className="rounded-[length:var(--radius-panel)] p-5 shadow-none">
+    <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
       {/* VISUAL-QA (fix E): design shows an "Actions" heading on this card. */}
       <h2 className="mb-4 text-base font-bold text-foreground">Actions</h2>
       <div className="flex flex-col gap-3">

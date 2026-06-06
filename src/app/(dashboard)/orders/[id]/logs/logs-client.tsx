@@ -112,12 +112,15 @@ function EventLogRow({ entry }: { entry: LogEntry }) {
         className="absolute -left-6 top-4 size-2 rounded-full bg-brand-500 ring-2 ring-grey-100"
       />
 
-      {/* VISUAL-QA (fix C): grey-50 card surface — fill only, NO border (design
-          drops the white+border for a flat grey panel). */}
-      <div className="min-w-0 flex-1 rounded-[length:var(--radius-panel)] bg-grey-50 p-4">
+      {/* VISUAL-QA (LG-01 / LG-02 / LG-03): grey-100 (#f3f4f6) card surface, fill
+          only NO border, radius 6 (rounded-md, was radius-panel 12), tighter
+          padding (p-3) to resolve the 76px row height (was 89px). */}
+      <div className="min-w-0 flex-1 rounded-md bg-grey-100 p-3">
         {/* Top line: order id + timestamp. */}
         <div className="flex items-start justify-between gap-3">
-          <p className="min-w-0 truncate text-base font-bold text-foreground">
+          {/* VISUAL-QA (LG-04): order id is Manrope Medium (500), 16/20, ink #131927
+              (was Bold 16/24 near-black). */}
+          <p className="min-w-0 truncate text-base font-medium leading-5 text-ink">
             Order {entry.orderId}
           </p>
           <span className="flex shrink-0 items-center gap-1 text-xs text-text-grey">
@@ -131,7 +134,8 @@ function EventLogRow({ entry }: { entry: LogEntry }) {
 
         {/* Second line: actor + rider (+ optional reason) on the left, badge right. */}
         <div className="mt-2 flex items-start justify-between gap-3">
-          <p className="min-w-0 text-xs text-text-secondary">
+          {/* VISUAL-QA (LG-05): actor/value text is #000000 (labels stay grey). */}
+          <p className="min-w-0 text-xs text-black">
             <span className="inline-flex items-center gap-1 align-middle">
               <User className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
               {entry.actor}

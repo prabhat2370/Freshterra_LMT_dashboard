@@ -22,7 +22,7 @@
 // StatCard, DataTable, the existing UpdateAttendanceDrawer). No hex, no forks.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Star } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
@@ -64,16 +64,20 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
         variant="detail"
         backHref="/riders" // §5.5 / §5.10 — back to roster
         title={rider.name}
+        // VISUAL-QA (PV-02): the avatar LEADS the name/meta cluster (was rendered
+        // after the title in the badges slot). The `leading` slot renders between
+        // the back button and the title.
+        leading={
+          // VISUAL-QA (PV-01): avatar fill is SOLID honey #e39b08 with WHITE "RK"
+          // text (was inverted: pale amber-50 tint with honey text).
+          <Avatar className="h-9 w-9 bg-honey">
+            <AvatarFallback className="bg-honey text-sm font-bold text-white">
+              {rider.initials}
+            </AvatarFallback>
+          </Avatar>
+        }
         badges={
           <>
-            {/* Custom avatar-in-title (§5.5 note 2): initials.
-                VISUAL-QA (fix B): fill is an amber/honey tone (amber-50 tint +
-                honey text), not the prior grey-green brand tint. */}
-            <Avatar className="h-8 w-8 bg-amber-50">
-              <AvatarFallback className="bg-amber-50 text-xs font-bold text-honey">
-                {rider.initials}
-              </AvatarFallback>
-            </Avatar>
             <StatusBadge status={rider.status} />
             <span className="ml-1 inline-flex items-center gap-1.5 truncate text-sm text-text-secondary">
               {rider.id}
@@ -86,6 +90,14 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
             </span>
           </>
         }
+        // VISUAL-QA (PV-03): the detail TopBar shows the Arrow-Exit (logout) icon
+        // at the right edge on this screen (was absent). Server Action redirect —
+        // valid to pass from this server component to the client TopBar; mock-only
+        // (OQ-10, no real session to clear).
+        onLogout={async () => {
+          "use server";
+          redirect("/signin");
+        }}
       />
 
       {/* Body regions (KPI strip → two-column profile/performance/management +

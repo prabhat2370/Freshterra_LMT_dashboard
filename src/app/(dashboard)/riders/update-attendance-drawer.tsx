@@ -116,12 +116,21 @@ export function UpdateAttendanceDrawer({
       title="Update Attendance"
       footer={
         <div className="flex items-center justify-end gap-3">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            className="border-brand-500 text-brand-500 hover:bg-brand-50"
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
+          {/* VISUAL-QA (AD-01 / AD-04 / AD-05): Update = solid brand-green
+              (#18532f) — was the shadcn default near-black --primary leaking
+              zinc-900; h-40; Manrope Bold (700); text #fcfaf5. */}
           <Button
             type="button"
             onClick={handleSubmit}
+            className="h-10 bg-brand-500 font-bold text-[#fcfaf5] hover:bg-brand-400"
             // OQ-5: validation not designed — require both punch times.
             disabled={submitting || !punchIn || !punchOut}
           >

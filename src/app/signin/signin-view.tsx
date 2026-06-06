@@ -113,10 +113,13 @@ export function SignInView() {
       {/* ── Right form column (~610px; form block 376px) (§5.9). ── */}
       <div className="flex min-w-0 flex-1 items-center justify-center bg-background px-6 py-12">
         <div className="w-full max-w-[376px]">
-          <h1 className="text-4xl font-bold tracking-tight text-foreground">
+          {/* VISUAL-QA (SI-05 / SI-09): heading is Manrope Bold 34px, line-height
+              1.3, letter-spacing 0 (was 36px / -0.9px tracking). Pure black. */}
+          <h1 className="text-[34px] font-bold leading-[1.3] tracking-normal text-black">
             Welcome
           </h1>
-          <p className="mt-2 text-lg text-text-secondary">
+          {/* VISUAL-QA (SI-06): subheading letter-spacing 0.2px. */}
+          <p className="mt-2 text-lg tracking-[0.2px] text-text-secondary">
             Sign in to your account to continue
           </p>
 
@@ -133,7 +136,7 @@ export function SignInView() {
                 placeholder="Enter your email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="h-11 border-grey-200 focus-visible:ring-brand-500"
+                className="h-[43px] rounded-full border-grey-200 shadow-none placeholder:text-text-grey focus-visible:ring-brand-500"
               />
             </div>
 
@@ -149,7 +152,7 @@ export function SignInView() {
                 placeholder="Enter your password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-11 border-grey-200 focus-visible:ring-brand-500"
+                className="h-[43px] rounded-full border-grey-200 shadow-none placeholder:text-text-grey focus-visible:ring-brand-500"
               />
             </div>
 
@@ -160,12 +163,14 @@ export function SignInView() {
               </p>
             )}
 
+            {/* VISUAL-QA (SI-03 / SI-04 / SI-08 / SI-10): pill radius (rounded-full),
+                no drop-shadow, label Manrope Bold 16, copy "Sign In", text #fefefe. */}
             <Button
               type="submit"
               disabled={submitting}
-              className="h-12 w-full bg-brand-500 text-white hover:bg-brand-500/90"
+              className="h-12 w-full rounded-full bg-brand-500 text-base font-bold text-[#fefefe] shadow-none hover:bg-brand-500/90"
             >
-              {submitting ? "Signing in…" : "Sign in"}
+              {submitting ? "Signing in…" : "Sign In"}
             </Button>
           </form>
         </div>

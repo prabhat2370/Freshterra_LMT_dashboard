@@ -23,7 +23,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, LogOut, MapPin } from "lucide-react";
+import { ArrowLeft, ChevronDown, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface LocationSelectorData {
@@ -46,6 +46,11 @@ export interface TopBarProps {
   /** Back click handler (used when `backHref` is not supplied). */
   onBack?: () => void;
   /**
+   * Leading slot rendered between the back button and the title (e.g. the Rider
+   * detail avatar — VISUAL-QA PV-02: the avatar LEADS the name/meta cluster).
+   */
+  leading?: React.ReactNode;
+  /**
    * Status-badge slot rendered after the title on detail pages (§5.2: At Risk +
    * Out for Delivery badges, "Fresh Mart · Slot ..." meta). Caller supplies the
    * actual StatusBadge nodes (StatusBadge is WP-T2, out of this boundary).
@@ -65,6 +70,7 @@ export function TopBar({
   variant = "page",
   backHref,
   onBack,
+  leading,
   badges,
   location,
   onLogout,
@@ -80,7 +86,10 @@ export function TopBar({
         // (§3) via reduced vertical padding while keeping a consistent baseline.
         "flex w-full shrink-0 items-center justify-between gap-4",
         "border-b border-grey-200 bg-background px-6",
-        isDetail ? "min-h-[64px] py-3" : "h-[93px]",
+        // VISUAL-QA (OD-05 / PV-04 / LG-10 / ST-04): BOTH variants are 93px tall
+        // with 16px vertical padding in the design (detail was 64px/py-12 → drove
+        // the topBar hot bands on four screens).
+        isDetail ? "min-h-[93px] py-4" : "h-[93px]",
         className,
       )}
     >
@@ -92,7 +101,9 @@ export function TopBar({
               href={backHref}
               aria-label="Go back"
               className={cn(
-                "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+                // VISUAL-QA (OD-08): 36×36 back-button container, radius 4 (rounded-sm),
+                // 20×20 arrow.
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm",
                 "text-text-secondary transition-colors hover:bg-grey-100",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
               )}
@@ -105,7 +116,9 @@ export function TopBar({
               onClick={onBack}
               aria-label="Go back"
               className={cn(
-                "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+                // VISUAL-QA (OD-08): 36×36 back-button container, radius 4 (rounded-sm),
+                // 20×20 arrow.
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm",
                 "text-text-secondary transition-colors hover:bg-grey-100",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
               )}
@@ -114,6 +127,9 @@ export function TopBar({
             </button>
           )
         )}
+
+        {/* VISUAL-QA (PV-02): leading slot (e.g. avatar) precedes the title. */}
+        {leading && <div className="flex shrink-0 items-center">{leading}</div>}
 
         <h1
           className={cn(
@@ -139,13 +155,14 @@ export function TopBar({
             // Pure-display in design (OQ-4): when no onClick is given, it is a
             // non-interactive chip but kept as a button for future wiring.
             className={cn(
-              "flex h-[33px] items-center gap-[6px] rounded-[length:var(--radius-chip)]",
+              // VISUAL-QA (RM-08): chip is text + chevron only (gap 5) — the
+              // leading location-pin icon is NOT in the design; removed.
+              "flex h-[33px] items-center gap-[5px] rounded-[length:var(--radius-chip)]",
               "border border-grey-200 bg-background px-3 text-sm text-text-secondary",
               "transition-colors hover:bg-grey-50",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
             )}
           >
-            <MapPin className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
             <span className="max-w-[260px] truncate">{location.address}</span>
             <ChevronDown className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
           </button>

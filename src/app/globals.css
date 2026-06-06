@@ -54,10 +54,12 @@
 
   /* Grey scale */
   --color-grey-50:  hsl(var(--grey-50));  /* #f9fafb */
+  --color-grey-75:  hsl(var(--grey-75));  /* #f8f8f8 Settings frame bg (ST-03) */
   --color-grey-100: hsl(var(--grey-100)); /* #f3f4f6 page bg */
   --color-grey-200: hsl(var(--grey-200)); /* #e5e7ea borders */
   --color-text-grey:      hsl(var(--text-grey));      /* #9ea2ae */
   --color-text-secondary: hsl(var(--text-secondary)); /* #6d717f */
+  --color-ink:            hsl(var(--ink));             /* #131927 logs order-id ink (LG-04) */
 
   /* Accent colors */
   --color-amber-500: hsl(var(--amber-500)); /* #e7a031 at-risk */
@@ -108,8 +110,16 @@
   --accent-foreground: 240 5.9% 10%;
   --destructive:   0 84.2% 60.2%;
   --destructive-foreground: 0 0% 98%;
-  --border:        240 5.9% 90%;
-  --input:         240 5.9% 90%;
+  /* VISUAL-QA (OD-07 / PV-06 / OD-02-adjacent): the shadcn default border was
+     zinc-200 #e4e4e7 leaking onto every card/input border; the final design uses
+     grey-200 #e5e7ea (216 10.6% 90.8%) as THE neutral border across all screens.
+     Remap both --border and --input to grey-200 so the zinc default stops leaking.
+     (--primary is intentionally NOT remapped: every brand button already sets
+     bg-brand-500 explicitly, and remapping --primary would wrongly recolor neutral
+     shadcn surfaces — the lone zinc leak, the Update Attendance button, is fixed at
+     the component level instead.) */
+  --border:        216 10.6% 90.8%; /* #e5e7ea grey-200 — was zinc-200 #e4e4e7 */
+  --input:         216 10.6% 90.8%; /* #e5e7ea grey-200 — was zinc-200 #e4e4e7 */
   --ring:          240 5.9% 10%;
   --radius:        0.5rem;
   --sidebar-background:  0 0% 98%;
@@ -129,27 +139,36 @@
   --brand-50:        140 15.0% 92.2%; /* #e8eeea — spec §4 sampled */
   /* Grey scale */
   --grey-50:         210 20.0% 98.0%; /* #f9fafb — spec §4 sampled */
+  --grey-75:         0 0% 97.3%;       /* #f8f8f8 — VISUAL-QA (ST-03) Settings frame bg */
   --grey-100:        220 14.3% 95.9%; /* #f3f4f6 — was hardcoded in page.tsx (page bg) */
   --grey-200:        216 10.6% 90.8%; /* #e5e7ea — was hardcoded in page.tsx (borders) */
   --text-grey:       225 9.0% 65.1%;  /* #9ea2ae — was hardcoded in page.tsx ×6 */
   --text-secondary:  227 7.6% 46.3%;  /* #6d717f — spec §4 sampled */
+  --ink:             222.0 34.5% 11.4%; /* #131927 — VISUAL-QA (LG-04) logs order-id ink */
   /* Accent colors */
   --amber-500:       37 79.1% 54.9%;  /* #e7a031 — spec §4 (at-risk KPI) */
   --amber-200:       36 79.2% 79.2%;  /* #f4d3a0 — spec §4 sampled */
   --amber-50:        38 82.6% 95.5%;  /* #fdf6ea — spec §4 sampled */
   --honey:           40 93.2% 46.1%;  /* #E39B08 — spec §4 sampled */
   --sea:             201 58.6% 94.3%; /* #e8f3f9 — spec §4 (info surface) */
-  /* Status-badge palette — mirrors the Tailwind classes hardcoded in
-     page.tsx STATUS_COLORS so a central token map can replace them. */
-  --status-packing:   38 92.1% 50.2%;  /* Tailwind amber-500  — "To be Packed" */
-  --status-ofd:       25 95.0% 53.1%;  /* Tailwind orange-500 — "Out for Delivery" */
-  --status-rto:       0 72.2% 50.6%;   /* Tailwind red-600    — "RTO" */
-  --status-attempted: 0 84.2% 60.2%;   /* Tailwind red-500    — "Delivery attempted" */
-  --status-delivered: 142 76.2% 36.3%; /* Tailwind green-600  — "Delivered" */
-  --status-ready:     142 70.6% 45.3%; /* Tailwind green-500  — "Ready" */
-  --status-pickup:    217 91.2% 59.8%; /* Tailwind blue-500   — "Pickup Completed" */
-  --status-assigned:  213 93.9% 67.8%; /* Tailwind blue-400   — "Assigned" */
+  /* Status-badge palette — VISUAL-QA (SUMMARY fix 2 / OD-02 / OD-04 / LG-06):
+     the final design uses SOLID fills with the four canonical status hexes
+     #e7a031 / #c50f1f / #107c10 / #3b82f6 (white SemiBold 10px label, radius 6).
+     The audit's computed comparison REVERSES the earlier soft-tint reading and
+     supersedes the Tailwind-class hues these tokens used to mirror. */
+  --status-packing:   36.6 79.1% 54.9%; /* #e7a031 design amber — "To be Packed"/at-risk (was Tailwind amber-500) */
+  --status-ofd:       217.2 91.2% 59.8%; /* #3b82f6 design blue — "Out for Delivery" solid (OD-02; was orange-500) */
+  --status-rto:       354.7 85.8% 41.6%; /* #c50f1f design red — "RTO" (was red-600 #dc2626) */
+  --status-attempted: 354.7 85.8% 41.6%; /* #c50f1f design red — "Delivery attempted" (was red-500 #ef4444) */
+  --status-delivered: 120.0 77.1% 27.5%; /* #107c10 design green — "Delivered" (was green-600 #16a34a) */
+  --status-ready:     120.0 77.1% 27.5%; /* #107c10 design green — "Ready" (aligned to delivered green) */
+  --status-pickup:    217.2 91.2% 59.8%; /* #3b82f6 design blue   — "Pickup Completed" */
+  --status-assigned:  217.2 91.2% 59.8%; /* #3b82f6 design blue-500 — "Assigned"/"Order Assigned" (LG-06; was blue-400 #60a5fa) */
   --status-fg:        0 0% 100%;        /* white badge text — was hardcoded in page.tsx */
+
+  /* VISUAL-QA (RD-03 / attendance scrim): drawer scrim is #3a3a3a @ 0.6 in the
+     design (not pure black @ 0.5). Stored as an rgba string for direct use. */
+  --scrim: 58 58 58; /* #3a3a3a — used as rgb(var(--scrim) / 0.6) on the Sheet overlay */
 }
 
 .dark {

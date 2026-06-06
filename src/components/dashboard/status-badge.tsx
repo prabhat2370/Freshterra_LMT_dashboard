@@ -81,10 +81,14 @@ const STATUS_MAP: Record<BadgeStatus, StatusStyle> = {
   "Out for Pickup":      { kind: "solid", bg: "bg-status-pickup" },
   "Pickup Completed":    { kind: "solid", bg: "bg-status-pickup" },
 
-  // ── Monitoring (soft, tinted — §5.2 TopBar badges) ──
-  "On Time": { kind: "soft", bg: "bg-brand-50",  fg: "text-status-ontime" },
-  "At Risk": { kind: "soft", bg: "bg-amber-50",  fg: "text-status-atrisk" },
-  "Breach":  { kind: "soft", bg: "bg-amber-50",  fg: "text-status-breach" },
+  // ── Monitoring (§5.2 TopBar badges) ──
+  // VISUAL-QA (OD-02 / SUMMARY fix 2): the audit's computed comparison REVERSES
+  // the earlier soft-tint reading — the final design renders these as SOLID fills
+  // with white text (#e39b08-family amber / red), not pale tints with colored
+  // text. Switched soft→solid; bg uses the design status hue.
+  "On Time": { kind: "solid", bg: "bg-status-ontime" },
+  "At Risk": { kind: "solid", bg: "bg-status-atrisk" },
+  "Breach":  { kind: "solid", bg: "bg-status-breach" },
 
   // ── Rider presence (solid — §5.4: Active=green, Inactive=amber, Not Present=red) ──
   "Active":      { kind: "solid", bg: "bg-status-ontime" },
@@ -148,18 +152,20 @@ export function StatusBadge({ status, label, emphasis, className }: StatusBadgeP
   }
 
   if (style.kind === "text") {
-    // Color-coded text + a leading dot so meaning isn't conveyed by color alone.
+    // VISUAL-QA (RM-07): KYC "Verified" is green TEXT ONLY — no leading dot
+    // (the design shows the label without a status dot). Meaning is still carried
+    // by the visible text label, not color alone, so a11y is preserved.
     return (
-      <span className={cn("inline-flex items-center gap-1 text-sm font-bold", style.fg, className)}>
-        <span aria-hidden className="size-1.5 rounded-full bg-current" />
+      <span className={cn("inline-flex items-center text-sm font-bold", style.fg, className)}>
         {text}
       </span>
     );
   }
 
-  // solid | soft — chip with radius-sm (4px) per §4 (badges/tabs = 4px).
+  // solid | soft — VISUAL-QA (OD-04 / LG-08 / LG-09): design badges are
+  // radius 6 (rounded-md), white SemiBold (600) 10px / lh 14, height 20, paddingX 4.
   const chipBase =
-    "inline-flex items-center justify-center rounded-sm px-2 py-[3px] text-xs font-medium whitespace-nowrap";
+    "inline-flex h-5 items-center justify-center rounded-md px-1 text-[10px] font-semibold leading-[14px] whitespace-nowrap";
 
   if (style.kind === "soft") {
     // ADDITIVE emphasis="solid" (fix C): render this soft badge as a filled chip

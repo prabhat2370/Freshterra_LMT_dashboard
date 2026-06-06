@@ -113,7 +113,9 @@ export function ReassignRiderDrawer({
       // "Reassign" naming was dropped here; the Order-details trigger button label
       // logic — "Assign Order" vs "Reassign Order" — stays as-is).
       title="Assign Rider"
-      description={contextLabel}
+      // VISUAL-QA (RD-04): design node 566:32950 has NO header subtitle line —
+      // the order-id second line is dropped. (contextLabel kept in the signature
+      // for callers but intentionally not rendered as a header sub-line.)
       footer={
         <div className="flex items-center justify-end gap-3">
           {/* VISUAL-QA: Cancel = green outline. */}
@@ -127,9 +129,10 @@ export function ReassignRiderDrawer({
           </Button>
           {/* VISUAL-QA: confirm label "Assign" = solid brand-green, enabled once a
               rider is chosen. */}
+          {/* VISUAL-QA (RD-10): Assign = h-40, Manrope Bold (700), text #fcfaf5. */}
           <Button
             type="button"
-            className="bg-brand-500 text-status-fg hover:bg-brand-400"
+            className="h-10 bg-brand-500 font-bold text-[#fcfaf5] hover:bg-brand-400"
             onClick={handleConfirm}
             disabled={!selectedId || submitting}
           >
@@ -158,11 +161,15 @@ export function ReassignRiderDrawer({
             value={selectedId ?? undefined}
             onValueChange={(value) => setSelectedId(value)}
           >
+            {/* VISUAL-QA (RD-08 / RD-09): trigger height 36px; placeholder is
+                Manrope Bold 12px (#9ea2ae via the select's data-[placeholder] token). */}
             <SelectTrigger
               id="reassign-rider-select"
               aria-label="Select a rider to assign"
+              className="h-9 text-xs data-[placeholder]:font-bold"
             >
-              <SelectValue placeholder="Select a rider" />
+              {/* VISUAL-QA (RD-05): placeholder copy is "Select Rider". */}
+              <SelectValue placeholder="Select Rider" />
             </SelectTrigger>
             <SelectContent>
               {riders.map((rider) => (
