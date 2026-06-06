@@ -100,19 +100,21 @@ export function AppSidebar({
       >
         {/* Logo header — aligns with TopBar height (§5.1 h≈93px). h-[93px] is
             spec-exact to keep the rail header flush with the TopBar baseline. */}
-        <div className="flex h-[93px] shrink-0 items-center border-b border-grey-200 px-[18px]">
+        <div className="flex h-[93px] shrink-0 items-center border-b border-grey-200 px-[14px]">
           {/* Logo scales with the rail: small on the collapsed icon rail,
               enlarged when the rail expands (hover/focus-within), animating in
-              step with the width transition (same 200ms ease-out). */}
+              step with the width transition (same 200ms ease-out). Header
+              padding trimmed to 14px so the collapsed mark can use the full
+              73px rail (73 − 2×14 = 45px). */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/logo.png"
             alt="FreshTerra"
             className={cn(
-              "h-5 w-[37px] shrink-0 object-contain object-left",
+              "h-8 w-[45px] shrink-0 object-contain object-left",
               "transition-all duration-200 ease-out",
-              "group-hover:h-10 group-hover:w-[132px]",
-              "group-focus-within:h-10 group-focus-within:w-[132px]",
+              "group-hover:h-12 group-hover:w-[170px]",
+              "group-focus-within:h-12 group-focus-within:w-[170px]",
             )}
           />
         </div>
