@@ -275,7 +275,7 @@ export function RidersClient() {
         }}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-6 pb-6 pt-4">
         {/* KPI strip (§5.4) */}
         <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {kpis.map((k) => (
@@ -302,25 +302,29 @@ export function RidersClient() {
             </Button>
           </div>
 
-          <DataTable<RiderRow>
-            columns={columns}
-            rows={rows}
-            getRowId={(r) => r.id}
-            stickyHeader
-            filterRow={filterRow}
-            loading={loading}
-            emptySlot="No riders found."
-            ariaLabel="Rider roster"
-            pagination={
-              <RosterPagination
-                page={filters.page}
-                pageSize={filters.pageSize}
-                totalCount={totalCount}
-                onPageChange={(p) => setFilter("page", p)}
-                onPageSizeChange={(s) => setFilter("pageSize", s)}
-              />
-            }
-          />
+          <div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-grey-200">
+            <DataTable<RiderRow>
+              columns={columns}
+              rows={rows}
+              getRowId={(r) => r.id}
+              stickyHeader
+              filterRow={filterRow}
+              loading={loading}
+              emptySlot="No riders found."
+              ariaLabel="Rider roster"
+            />
+          </div>
+
+          {/* Pagination outside the bordered table, at the bottom of the card */}
+          <div className="shrink-0">
+            <RosterPagination
+              page={filters.page}
+              pageSize={filters.pageSize}
+              totalCount={totalCount}
+              onPageChange={(p) => setFilter("page", p)}
+              onPageSizeChange={(s) => setFilter("pageSize", s)}
+            />
+          </div>
         </div>
       </div>
 

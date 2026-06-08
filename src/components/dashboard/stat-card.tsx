@@ -20,10 +20,10 @@ import { cn } from "@/lib/utils";
 export type StatAccent = "default" | "warn" | "danger" | "brand";
 
 const ACCENT_VALUE_CLASS: Record<StatAccent, string> = {
-  default: "text-foreground",
-  warn:    "text-amber-500",     // §5.1 "Orders at Risk" #e7a031
-  danger:  "text-status-breach", // §5.1 "Breaches" red
-  brand:   "text-brand-500",
+  default: "text-black",
+  warn:    "text-black",
+  danger:  "text-black",
+  brand:   "text-black",
 };
 
 export interface StatCardProps {
@@ -42,6 +42,10 @@ export interface StatCardProps {
   /** Optional leading icon (lucide element). Rendered left of the label. */
   icon?: React.ReactNode;
   className?: string;
+  /** When true renders the card with a brand border + tinted bg (selected filter state). */
+  isSelected?: boolean;
+  /** Makes the card clickable; pair with isSelected for toggle-filter UX. */
+  onClick?: () => void;
 }
 
 /**
@@ -56,16 +60,22 @@ export function StatCard({
   deltaAccent,
   icon,
   className,
+  isSelected = false,
+  onClick,
 }: StatCardProps) {
   return (
     <div
+      onClick={onClick}
       className={cn(
-        // radius-md (6px) + grey-200 border matches §5.1 KPI cards.
-        "flex w-full flex-col gap-2 rounded-md border border-grey-200 bg-card p-3",
+        "flex w-full flex-col gap-2 rounded-md border p-3 transition-colors",
+        isSelected
+          ? "border-brand-500 bg-brand-50"
+          : "border-grey-200 bg-card",
+        onClick && "cursor-pointer",
         className,
       )}
     >
-      <span className="flex items-center gap-1.5 text-xs font-normal leading-[140%] text-foreground">
+      <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-normal leading-[140%] text-black">
         {icon ? <span className="text-text-grey">{icon}</span> : null}
         {label}
       </span>

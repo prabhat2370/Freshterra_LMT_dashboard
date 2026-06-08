@@ -95,11 +95,11 @@
 /* CSS variable definitions (HSL components, no hsl() wrapper) */
 :root {
   --background:    0 0% 100%;
-  --foreground:    240 10% 3.9%;
+  --foreground:    0 0% 0%;
   --card:          0 0% 100%;
-  --card-foreground: 240 10% 3.9%;
+  --card-foreground: 0 0% 0%;
   --popover:       0 0% 100%;
-  --popover-foreground: 240 10% 3.9%;
+  --popover-foreground: 0 0% 0%;
   --primary:       240 5.9% 10%;
   --primary-foreground: 0 0% 98%;
   --secondary:     240 4.8% 95.9%;
@@ -172,11 +172,11 @@
 }
 
 .dark {
-  --background:    240 10% 3.9%;
+  --background:    0 0% 0%;
   --foreground:    0 0% 98%;
-  --card:          240 10% 3.9%;
+  --card:          0 0% 0%;
   --card-foreground: 0 0% 98%;
-  --popover:       240 10% 3.9%;
+  --popover:       0 0% 0%;
   --popover-foreground: 0 0% 98%;
   --primary:       0 0% 98%;
   --primary-foreground: 240 5.9% 10%;
@@ -209,3 +209,4 @@
     @apply bg-background text-foreground;
   }
 }
+

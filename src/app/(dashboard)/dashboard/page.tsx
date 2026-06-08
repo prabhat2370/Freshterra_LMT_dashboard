@@ -31,7 +31,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Download, Pause, Play, Search, Calendar, ChevronDown,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, MoreVertical,
 } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
@@ -96,10 +96,13 @@ async function fetchMetrics(): Promise<DashboardMetrics> {
 async function fetchOrders(f: OrderFilters): Promise<OrdersResponse> {
   // TODO(api): const res = await fetch(`/api/orders?${new URLSearchParams(...)}`); return res.json();
   let rows = [...MOCK_ORDERS];
-  if (f.orderId) rows = rows.filter(o => o.id.toLowerCase().includes(f.orderId.toLowerCase()));
-  if (f.address) rows = rows.filter(o => o.deliveryAddress.toLowerCase().includes(f.address.toLowerCase()));
-  if (f.rider)   rows = rows.filter(o => o.rider?.name.toLowerCase().includes(f.rider.toLowerCase()) ?? false);
-  if (f.status)  rows = rows.filter(o => o.status === f.status);
+  if (f.orderId)        rows = rows.filter(o => o.id.toLowerCase().includes(f.orderId.toLowerCase()));
+  if (f.address)        rows = rows.filter(o => o.deliveryAddress.toLowerCase().includes(f.address.toLowerCase()));
+  if (f.rider)          rows = rows.filter(o => o.rider?.name.toLowerCase().includes(f.rider.toLowerCase()) ?? false);
+  if (f.status)         rows = rows.filter(o => o.status === f.status);
+  if (f.orderClass)     rows = rows.filter(o => o.dispatchClass === f.orderClass);
+  if (f.paymentSearch)  rows = rows.filter(o => o.payment.type.toLowerCase().includes(f.paymentSearch.toLowerCase()) || String(o.payment.amount).includes(f.paymentSearch));
+  if (f.timelineStatus) rows = rows.filter(o => o.monitoringStatus === f.timelineStatus);
   if (f.tab !== "All") {
     const allowed = TAB_STATUSES[f.tab];
     rows = rows.filter(o => allowed.includes(o.status));
@@ -144,6 +147,12 @@ export default function DashboardPage() {
   const [activeRiderTab, setActiveRiderTab] = useState<RiderShiftTab>("In Store");
   const [riderPage,      setRiderPage]      = useState(1);
   const [riderPageSize]                     = useState(10);
+  const [riderBusySearch, setRiderBusySearch] = useState("");
+  const [riderEtaFilter,  setRiderEtaFilter]  = useState("");
+  const [selectedKpi,    setSelectedKpi]    = useState<string | null>(null);
+
+  const toggleKpi = (key: string) =>
+    setSelectedKpi(prev => (prev === key ? null : key));
 
   // ── Filter state → becomes API query params on integration ─────────────────
   const [filters, setFilters] = useState<OrderFilters>(DEFAULT_FILTERS);
@@ -200,31 +209,73 @@ export default function DashboardPage() {
         <Link
           href={`/orders/${encodeURIComponent(o.id)}`}
           onClick={(e) => e.stopPropagation()}
-          className="font-medium text-status-pickup hover:underline"
+          className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] hover:underline"
         >
           {o.id}
         </Link>
       ),
     },
     { id: "orderTime", header: "Order Time", width: "143px",
-      cell: (o) => <span className="whitespace-nowrap">{o.orderTime}</span> },
+      cell: (o) => <span className="whitespace-nowrap text-[12px] font-normal leading-[140%] text-[#000000]">{o.orderTime}</span> },
     { id: "address", header: "Delivery Address", width: "208px",
-      cell: (o) => <span className="block max-w-[180px] truncate">{o.deliveryAddress}</span> },
+      cell: (o) => <span className="block max-w-[180px] truncate text-[12px] font-normal leading-[140%] text-[#000000]">{o.deliveryAddress}</span> },
     { id: "eta", header: "SLA End", width: "143px",
-      cell: (o) => <span className="whitespace-nowrap">{o.eta}</span> },
+      cell: (o) => <span className="whitespace-nowrap text-[12px] font-normal leading-[140%] text-[#000000]">{o.eta}</span> },
     {
       id: "rider", header: "Rider", width: "143px",
       cell: (o) => o.rider ? (
         <div>
-          <p className="font-medium text-foreground">{o.rider.name}</p>
-          <p className="text-[11px] text-text-grey">{o.rider.phone}</p>
+          <p className="text-[12px] font-normal leading-[140%] text-[#000000]">{o.rider.name}</p>
+          <p className="text-[12px] font-normal leading-[140%] text-[#000000]">{o.rider.phone}</p>
         </div>
       ) : (
-        <span className="text-xs text-text-grey">Unassigned</span>
+        <span className="text-[12px] font-normal leading-[140%] text-[#000000]">Unassigned</span>
       ),
     },
-    { id: "status", header: "Status", width: "127px",
+    { id: "status", header: "Status", width: "143px",
       cell: (o) => <StatusBadge status={o.status} /> },
+    { id: "class", header: "Class", width: "143px",
+      cell: (o) => {
+        const cls =
+          o.dispatchClass === "Ambient" ? "bg-amber-50 text-amber-700" :
+          o.dispatchClass === "Frozen"  ? "bg-grey-100 text-text-secondary" :
+                                          "bg-blue-50 text-blue-600";
+        return (
+          <span className={`inline-flex h-5 items-center justify-center rounded-md px-1 text-[10px] font-semibold leading-[14px] whitespace-nowrap ${cls}`}>
+            {o.dispatchClass}
+          </span>
+        );
+      },
+    },
+    { id: "payment", header: "Payment", width: "143px",
+      cell: (o) => (
+        <div>
+          <p className="text-[12px] font-normal leading-[140%] text-[#000000]">{o.payment.type}</p>
+          <p className="text-[12px] font-normal leading-[140%] text-[#000000]">₹{o.payment.amount}</p>
+        </div>
+      ),
+    },
+    { id: "timelines", header: "Timelines", width: "143px",
+      cell: (o) => {
+        const label =
+          o.monitoringStatus === "On Time" ? "On Track" :
+          o.monitoringStatus === "Breach"  ? "Delayed"  :
+                                             "At Risk";
+        return <StatusBadge status={o.monitoringStatus} label={label} />;
+      },
+    },
+    { id: "action", header: "Action", width: "91px", align: "center",
+      cell: () => (
+        <button
+          type="button"
+          aria-label="More actions"
+          className="flex items-center justify-center rounded-md p-1 text-text-grey hover:bg-grey-100"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <MoreVertical className="h-4 w-4" />
+        </button>
+      ),
+    },
   ];
 
   // Underline search/select filter input style (§5.1 SearchInput look).
@@ -249,6 +300,34 @@ export default function DashboardPage() {
       </select>
       <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
     </div>,
+    <div key="orderClass" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
+      <select
+        value={filters.orderClass}
+        onChange={(e) => setFilter("orderClass", e.target.value)}
+        className="w-full appearance-none bg-transparent text-xs font-normal leading-[140%] text-text-grey focus:outline-none"
+      >
+        <option value="">Select Class</option>
+        <option value="Ambient">Ambient</option>
+        <option value="Frozen">Frozen</option>
+        <option value="Chilled">Chilled</option>
+      </select>
+      <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+    </div>,
+    <FilterInput key="paymentSearch" value={filters.paymentSearch} onChange={(v) => setFilter("paymentSearch", v)} placeholder="Search Payment" icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
+    <div key="timelineStatus" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
+      <select
+        value={filters.timelineStatus}
+        onChange={(e) => setFilter("timelineStatus", e.target.value)}
+        className="w-full appearance-none bg-transparent text-xs font-normal leading-[140%] text-text-grey focus:outline-none"
+      >
+        <option value="">Select Timelines</option>
+        <option value="On Time">On Track</option>
+        <option value="At Risk">At Risk</option>
+        <option value="Breach">Delayed</option>
+      </select>
+      <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+    </div>,
+    null,
   ];
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -272,15 +351,15 @@ export default function DashboardPage() {
 
           {/* Order KPI strip (4) */}
           <div className="flex shrink-0 gap-3 p-4">
-            <StatCard label="Orders Today"   value={metrics?.ordersToday ?? "—"} />
-            <StatCard label="Completion"     value={metrics ? `${metrics.completionPct}%` : "—"} />
-            <StatCard label="Orders at Risk" value={metrics?.ordersAtRisk ?? "—"} accent="warn" />
-            <StatCard label="Breaches"       value={metrics?.breaches ?? "—"}     accent="danger" />
+            <StatCard label="Orders Today"   value={metrics?.ordersToday ?? "—"}                   isSelected={selectedKpi === "ordersToday"}   onClick={() => toggleKpi("ordersToday")} />
+            <StatCard label="Completion"     value={metrics ? `${metrics.completionPct}%` : "—"}   isSelected={selectedKpi === "completion"}    onClick={() => toggleKpi("completion")} />
+            <StatCard label="Orders at Risk" value={metrics?.ordersAtRisk ?? "—"} accent="warn"    isSelected={selectedKpi === "ordersAtRisk"}  onClick={() => toggleKpi("ordersAtRisk")} />
+            <StatCard label="Breaches"       value={metrics?.breaches ?? "—"}     accent="danger"  isSelected={selectedKpi === "breaches"}      onClick={() => toggleKpi("breaches")} />
           </div>
 
           {/* Deliveries header */}
           <div className="flex shrink-0 items-center justify-between px-4 pb-3 pt-2">
-            <span className="text-base font-bold leading-5 text-foreground">Deliveries</span>
+            <span className="text-base font-bold leading-5 text-black">Deliveries</span>
             <div className="flex items-center gap-2">
               <button
                 aria-label="Download"
@@ -321,7 +400,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Orders table — shared DataTable with filter row + pagination slot. */}
-          <div className="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-grey-200">
+          <div className="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border-t border-grey-200">
             <DataTable<Order>
               ariaLabel="Deliveries"
               columns={orderColumns}
@@ -333,6 +412,7 @@ export default function DashboardPage() {
               loading={ordersLoading}
               loadingSlot="Loading…"
               emptySlot="No orders found."
+              className="border-x border-b border-grey-200 rounded-b-[6px]"
               pagination={
                 <Pagination
                   page={filters.page}
@@ -354,14 +434,14 @@ export default function DashboardPage() {
 
           {/* Rider KPI strip (3) */}
           <div className="flex shrink-0 gap-3 px-4 py-4">
-            <StatCard label="Active Riders"   value={metrics?.activeRiders ?? "—"} />
-            <StatCard label="Idle Riders"     value={metrics?.idleRiders ?? "—"} />
-            <StatCard label="Inactive Riders" value={metrics?.inactiveRiders ?? "—"} />
+            <StatCard label="Active Riders"   value={metrics?.activeRiders ?? "—"}   className="h-[81px] overflow-hidden pr-[6px]" isSelected={selectedKpi === "activeRiders"}   onClick={() => toggleKpi("activeRiders")} />
+            <StatCard label="Idle Riders"     value={metrics?.idleRiders ?? "—"}     className="h-[81px] overflow-hidden pr-[6px]" isSelected={selectedKpi === "idleRiders"}     onClick={() => toggleKpi("idleRiders")} />
+            <StatCard label="Inactive Riders" value={metrics?.inactiveRiders ?? "—"} className="h-[81px] overflow-hidden pr-[6px]" isSelected={selectedKpi === "inactiveRiders"} onClick={() => toggleKpi("inactiveRiders")} />
           </div>
 
           {/* Riders heading → cross-link to Rider management (Dev B's route). */}
           <div className="shrink-0 px-4 pb-3 pt-2">
-            <Link href="/riders" className="text-base font-bold leading-5 text-foreground hover:underline">
+            <Link href="/riders" className="text-[16px] font-bold leading-[20px] tracking-[0px] text-black hover:underline">
               Riders
             </Link>
           </div>
@@ -388,44 +468,111 @@ export default function DashboardPage() {
 
           {/* Rider list container */}
           <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
-            <div className="flex h-full flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
+            <div className="flex h-full flex-col">
 
-              <div className="shrink-0 px-4 pb-6 pt-3">
-                <span className="text-sm font-bold leading-[21px] text-foreground">Rider</span>
-              </div>
+              {/* Content card */}
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[6px] border border-grey-200 bg-card">
 
-              {/* Search Rider — underline input. w-[160px]: spec-exact field width. */}
-              <div className="shrink-0 px-4 pb-3">
-                <div className="flex w-[160px] items-center gap-[3px] border-b border-text-grey pb-[3px]">
-                  <input
-                    placeholder="Search Rider"
-                    className="w-full bg-transparent text-xs font-normal leading-[140%] text-text-secondary placeholder:text-text-grey focus:outline-none"
-                  />
-                  <Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />
-                </div>
-              </div>
-
-              {/* Rider list */}
-              <div className="min-h-0 flex-1 divide-y divide-grey-100 overflow-y-auto">
-                {riders.map(rider => (
-                  <div key={rider.id} className="flex items-center px-4 py-3">
-                    <div>
-                      <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
-                      <p className="text-xs leading-4 text-text-grey">{rider.phone}</p>
+                {(activeRiderTab === "Busy" || activeRiderTab === "Returning") ? (
+                  <>
+                    {/* Busy: 3-column table — Rider | Load | ETA (header+filter row = 89px per Figma) */}
+                    <div className="flex h-[89px] shrink-0 border-b border-grey-200">
+                      <div className="flex w-[133px] shrink-0 flex-col justify-between px-4 py-4">
+                        <span className="text-sm font-bold leading-[21px] text-foreground">Rider</span>
+                        <div className="flex items-center gap-[3px] border-b border-text-grey pb-[3px]">
+                          <input
+                            value={riderBusySearch}
+                            onChange={e => setRiderBusySearch(e.target.value)}
+                            placeholder="Search Rider"
+                            className="w-full bg-transparent text-xs font-normal leading-[140%] text-text-secondary placeholder:text-text-grey focus:outline-none"
+                          />
+                          <Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+                        </div>
+                      </div>
+                      <div className="flex w-[57px] shrink-0 flex-col justify-start px-4 py-4">
+                        <span className="text-sm font-bold leading-[21px] text-foreground">Load</span>
+                      </div>
+                      <div className="flex flex-1 flex-col justify-between px-4 py-4">
+                        <span className="text-sm font-bold leading-[21px] text-foreground">ETA</span>
+                        <div className="flex items-center gap-[3px] border-b border-text-grey pb-[3px]">
+                          <select
+                            value={riderEtaFilter}
+                            onChange={e => setRiderEtaFilter(e.target.value)}
+                            className="w-full appearance-none bg-transparent text-xs font-normal leading-[140%] text-text-grey focus:outline-none"
+                          >
+                            <option value="">Select ETA</option>
+                            {[...new Set(riders.map(r => r.eta).filter((v): v is string => !!v))].map(eta => (
+                              <option key={eta} value={eta}>{eta}</option>
+                            ))}
+                          </select>
+                          <ChevronDown className="pointer-events-none h-[13px] w-[13px] shrink-0 text-text-grey" />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                    {/* Data rows */}
+                    <div className="min-h-0 flex-1 divide-y divide-dashed divide-grey-200 overflow-y-auto">
+                      {riders
+                        .filter(r =>
+                          (!riderBusySearch || r.name.toLowerCase().includes(riderBusySearch.toLowerCase())) &&
+                          (!riderEtaFilter  || r.eta === riderEtaFilter)
+                        )
+                        .map(rider => (
+                          <div key={rider.id} className="flex h-[42px] items-center">
+                            <div className="flex w-[133px] shrink-0 items-center px-4">
+                              <div>
+                                <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
+                                <p className="text-xs leading-4 text-text-secondary">{rider.phone}</p>
+                              </div>
+                            </div>
+                            <div className="flex w-[57px] shrink-0 items-center justify-center px-2">
+                              <span className="text-[12px] font-normal text-foreground">{rider.load ?? "-"}</span>
+                            </div>
+                            <div className="flex flex-1 items-center px-4">
+                              <span className="text-[12px] font-normal text-foreground">{rider.eta ?? "-"}</span>
+                            </div>
+                          </div>
+                        ))
+                      }
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="shrink-0 px-4 pb-6 pt-3">
+                      <span className="text-sm font-bold leading-[21px] text-foreground">Rider</span>
+                    </div>
+                    <div className="shrink-0 px-4 pb-3">
+                      <div className="flex w-[160px] items-center gap-[3px] border-b border-text-grey pb-[3px]">
+                        <input
+                          placeholder="Search Rider"
+                          className="w-full bg-transparent text-xs font-normal leading-[140%] text-text-secondary placeholder:text-text-grey focus:outline-none"
+                        />
+                        <Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+                      </div>
+                    </div>
+                    <div className="min-h-0 flex-1 divide-y divide-grey-200 overflow-y-auto border-t border-grey-200">
+                      {riders.map(rider => (
+                        <div key={rider.id} className="flex h-[42px] items-center px-4 py-[4px]">
+                          <div>
+                            <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
+                            <p className="text-xs leading-4 text-text-secondary">{rider.phone}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
               </div>
 
-              {/* Rider pagination */}
-              <div className="flex shrink-0 items-center justify-center gap-2 border-t border-grey-100 py-3">
-                <span className="text-xs text-text-secondary">Page</span>
+              {/* Rider pagination — no borders */}
+              <div className="flex shrink-0 items-center justify-center gap-2 bg-card py-3">
+                <span className="font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000]">Page</span>
                 <button
                   onClick={() => setRiderPage(p => Math.max(1, p - 1))}
                   disabled={riderPage <= 1}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border border-grey-200 text-text-grey hover:bg-grey-50 disabled:opacity-30"
+                  className={`flex items-center justify-center transition-colors ${riderPage <= 1 ? "text-text-grey" : "text-[#18532F]"}`}
                 >
-                  <ChevronLeft className="h-3 w-3" />
+                  <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M7 0L0 6L7 12Z"/></svg>
                 </button>
                 <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand-500 text-[11px] font-bold text-status-fg">
                   {riderPage}
@@ -433,20 +580,17 @@ export default function DashboardPage() {
                 <button
                   onClick={() => setRiderPage(p => p + 1)}
                   disabled={riderPage * riderPageSize >= (ridersData?.totalCount ?? 0)}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border border-grey-200 text-text-grey hover:bg-grey-50 disabled:opacity-30"
+                  className={`flex items-center justify-center transition-colors ${riderPage * riderPageSize >= (ridersData?.totalCount ?? 0) ? "text-text-grey" : "text-[#18532F]"}`}
                 >
-                  <ChevronRight className="h-3 w-3" />
+                  <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M0 0L7 6L0 12Z"/></svg>
                 </button>
-                {/* VISUAL-QA (EH-03): per-page is plain text + chevron with a
-                    brand-500 (#18532f) underline — NOT a bordered select box
-                    (matches the orders-pagination treatment). */}
                 <div className="flex flex-col items-center gap-[3px]">
                   <div className="flex items-center gap-1">
-                    <select className="appearance-none bg-transparent text-[11px] text-text-secondary focus:outline-none">
+                    <select className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none">
                       <option value={10}>10</option>
                       <option value={25}>25</option>
                     </select>
-                    <ChevronDown className="pointer-events-none h-2.5 w-2.5 text-text-secondary" />
+                    <ChevronDown className="pointer-events-none h-[8px] w-[8px] text-text-secondary" />
                   </div>
                   <div className="h-px w-[28px] rounded-full bg-brand-500" />
                 </div>
@@ -494,42 +638,41 @@ function Pagination({
   onPageSize: (n: number) => void;
 }) {
   return (
-    <div className="flex h-12 shrink-0 items-center justify-center gap-4 bg-card">
-      <span className="text-sm font-normal leading-none text-text-secondary">Page</span>
+    <div className="flex shrink-0 items-center justify-center gap-2 bg-card py-3">
+      <span className="font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000]">Page</span>
       <button
         onClick={onPrev}
         disabled={page <= 1}
         aria-label="Previous page"
-        className="flex items-center justify-center text-text-grey transition-colors hover:text-text-secondary disabled:opacity-30"
+        className={`flex items-center justify-center transition-colors ${page <= 1 ? "text-text-grey" : "text-[#18532F]"}`}
       >
-        <ChevronLeft className="h-[14px] w-[14px]" />
+        <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M7 0L0 6L7 12Z"/></svg>
       </button>
-      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-500 text-xs font-semibold text-status-fg">
+      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand-500 text-[11px] font-bold text-status-fg">
         {page}
       </span>
       <button
         onClick={onNext}
         disabled={page >= totalPages}
         aria-label="Next page"
-        className="flex items-center justify-center text-text-grey transition-colors hover:text-text-secondary disabled:opacity-30"
+        className={`flex items-center justify-center transition-colors ${page >= totalPages ? "text-text-grey" : "text-[#18532F]"}`}
       >
-        <ChevronRight className="h-[14px] w-[14px]" />
+        <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M0 0L7 6L0 12Z"/></svg>
       </button>
       <div className="flex flex-col items-center gap-[3px]">
         <div className="flex items-center gap-1">
           <select
             value={pageSize}
             onChange={(e) => onPageSize(Number(e.target.value))}
-            className="appearance-none bg-transparent text-sm font-normal text-text-secondary focus:outline-none"
+            className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none"
           >
             <option value={10}>10</option>
             <option value={25}>25</option>
             <option value={50}>50</option>
           </select>
-          <ChevronDown className="pointer-events-none h-3 w-3 text-text-secondary" />
+          <ChevronDown className="pointer-events-none h-[8px] w-[8px] text-text-grey" />
         </div>
-        {/* w-[42px]: spec-exact underline width. brand-500 token. */}
-        <div className="h-px w-[42px] rounded-full bg-brand-500" />
+        <div className="h-[1px] w-[42px] rounded-[23px] bg-[#18532F]" />
       </div>
     </div>
   );

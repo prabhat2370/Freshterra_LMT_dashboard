@@ -27,7 +27,6 @@
 import * as React from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -129,6 +128,48 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const [sort, setSort] = React.useState<{ id: string; dir: SortDir } | null>(null);
 
+  // ── Custom scrollbar (Figma: 7px track / 5px thumb / brand-50 / brand-800) ──
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = React.useState({ w: 214, x: 0 });
+  const dragRef = React.useRef<{ startX: number; startThumbX: number; trackW: number; thumbW: number } | null>(null);
+
+  const syncThumb = React.useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const { scrollLeft, scrollWidth, clientWidth } = el;
+    const w = Math.max(214, Math.round((clientWidth / scrollWidth) * clientWidth));
+    const maxLeft = clientWidth - w;
+    const x = scrollWidth > clientWidth
+      ? Math.round((scrollLeft / (scrollWidth - clientWidth)) * maxLeft)
+      : 0;
+    setThumb({ w, x });
+  }, []);
+
+  React.useEffect(() => {
+    syncThumb();
+    const el = scrollRef.current;
+    if (!el) return;
+    el.addEventListener("scroll", syncThumb, { passive: true });
+    const ro = new ResizeObserver(syncThumb);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", syncThumb); ro.disconnect(); };
+  }, [syncThumb]);
+
+  const onThumbMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = scrollRef.current;
+    if (!el) return;
+    dragRef.current = { startX: e.clientX, startThumbX: thumb.x, trackW: el.clientWidth, thumbW: thumb.w };
+    const onMove = (ev: MouseEvent) => {
+      const d = dragRef.current; if (!d) return;
+      const newX = Math.max(0, Math.min(d.trackW - d.thumbW, d.startThumbX + ev.clientX - d.startX));
+      el.scrollLeft = (newX / (d.trackW - d.thumbW)) * (el.scrollWidth - el.clientWidth);
+    };
+    const onUp = () => { dragRef.current = null; window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   const sortedRows = React.useMemo(() => {
     if (!sortable || !sort) return rows;
     const col = columns.find((c) => c.id === sort.id);
@@ -155,30 +196,24 @@ export function DataTable<T>({
   const colCount = columns.length;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Thick forest-green scrollbar thumb per §5.1. Scoped to this component via
-          the ft-dt-scroll class; uses the --brand-500 token (no raw hex). Kept here
-          (not globals.css) to respect the src/components/dashboard/*.tsx boundary. */}
-      <style>{`
-        .ft-dt-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
-        .ft-dt-scroll::-webkit-scrollbar-track { background: transparent; }
-        .ft-dt-scroll::-webkit-scrollbar-thumb {
-          background: hsl(var(--brand-500));
-          border-radius: 9999px;
-        }
-        .ft-dt-scroll { scrollbar-color: hsl(var(--brand-500)) transparent; }
-      `}</style>
-      <div className={cn("ft-dt-scroll min-h-0 flex-1 overflow-auto", className)}>
-        <Table
-          className="border-collapse"
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Outer wrapper: applies border/radius from className + clips the native scrollbar
+          The inner scroll div extends 20px below this wrapper; overflow-hidden hides that zone. */}
+      <div className={cn("relative min-h-0 flex-1 overflow-hidden", className)}>
+        <div
+          ref={scrollRef}
+          className="absolute inset-x-0 top-0 overflow-x-auto overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{ bottom: "-20px" }}
+        >
+        <table
+          className="w-full table-fixed border-separate border-spacing-0 caption-bottom text-sm"
           aria-label={!caption ? ariaLabel : undefined}
         >
           {caption ? <caption className="sr-only">{caption}</caption> : null}
 
           <TableHeader
             className={cn(
-              "[&_tr]:border-b [&_tr]:border-grey-200",
-              stickyHeader && "sticky top-0 z-10 bg-card",
+              stickyHeader && "sticky top-0 z-10 [&_th]:bg-card [&_td]:bg-card",
             )}
           >
             {/* Column header row (14px bold, §5.1) */}
@@ -191,7 +226,7 @@ export function DataTable<T>({
                   <TableHead
                     key={col.id}
                     scope="col"
-                    style={col.width ? { width: col.width } : undefined}
+                    style={col.width ? { width: col.width, minWidth: col.width } : undefined}
                     className={cn(
                       "h-auto px-4 py-3 align-middle text-sm font-bold leading-[150%] text-foreground",
                       ALIGN_CLASS[align],
@@ -231,9 +266,9 @@ export function DataTable<T>({
 
             {/* Inline filter row (§5.1/§5.4) — optional */}
             {filterRow ? (
-              <TableRow className="border-grey-100 hover:bg-transparent">
+              <TableRow className="hover:bg-transparent">
                 {columns.map((col, i) => (
-                  <TableCell key={col.id} className="px-4 pb-3 pt-2.5 align-middle">
+                  <TableCell key={col.id} className="border-b border-grey-200 px-4 pb-3 pt-2.5 align-middle">
                     {filterRow[i] ?? null}
                   </TableCell>
                 ))}
@@ -241,7 +276,7 @@ export function DataTable<T>({
             ) : null}
           </TableHeader>
 
-          <TableBody className="divide-y divide-grey-100">
+          <TableBody className="[&_tr:last-child>td]:border-b-0">
             {loading ? (
               <TableRow className="hover:bg-transparent">
                 <TableCell
@@ -281,7 +316,6 @@ export function DataTable<T>({
                         }
                       : {})}
                     className={cn(
-                      "border-grey-100",
                       clickable &&
                         "cursor-pointer transition-colors hover:bg-grey-50 focus-visible:bg-grey-50 focus-visible:outline-none",
                     )}
@@ -293,7 +327,7 @@ export function DataTable<T>({
                           key={col.id}
                           style={col.width ? { width: col.width } : undefined}
                           className={cn(
-                            "px-4 py-3 align-middle text-[13px] text-text-secondary",
+                            "h-[42px] border-b border-grey-200 px-4 py-0 align-middle text-[13px] text-text-secondary",
                             ALIGN_CLASS[align],
                           )}
                         >
@@ -306,7 +340,17 @@ export function DataTable<T>({
               })
             )}
           </TableBody>
-        </Table>
+        </table>
+        </div>{/* end inner scroll div */}
+      </div>{/* end outer clip wrapper */}
+
+      {/* Custom scrollbar — track 7px / thumb 5px, min-width 214px (Figma spec) */}
+      <div className="relative h-[7px] w-full shrink-0 rounded-[3px] bg-brand-50">
+        <div
+          onMouseDown={onThumbMouseDown}
+          className="absolute top-[1px] h-[5px] cursor-grab rounded-[3px] bg-brand-800 active:cursor-grabbing"
+          style={{ width: thumb.w, left: thumb.x }}
+        />
       </div>
 
       {/* Pagination footer slot (§5.1/§5.4) */}

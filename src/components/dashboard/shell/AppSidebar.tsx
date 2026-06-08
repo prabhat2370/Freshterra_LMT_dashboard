@@ -19,6 +19,7 @@
 
 import { usePathname } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Package, Users, Settings, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -100,27 +101,24 @@ export function AppSidebar({
       >
         {/* Logo header — aligns with TopBar height (§5.1 h≈93px). h-[93px] is
             spec-exact to keep the rail header flush with the TopBar baseline. */}
-        <div className="flex h-[93px] shrink-0 items-center border-b border-grey-200 px-[14px]">
+        <div className="flex h-[93px] shrink-0 items-center border-b border-grey-200 px-[16px]">
           {/* Logo scales with the rail: small on the collapsed icon rail,
               enlarged when the rail expands (hover/focus-within), animating in
               step with the width transition (same 200ms ease-out). Header
               padding trimmed to 14px so the collapsed mark can use the full
               73px rail (73 − 2×14 = 45px). */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             src="/logo.png"
             alt="FreshTerra"
-            className={cn(
-              "h-8 w-[45px] shrink-0 object-contain object-left",
-              "transition-all duration-200 ease-out",
-              "group-hover:h-12 group-hover:w-[170px]",
-              "group-focus-within:h-12 group-focus-within:w-[170px]",
-            )}
+            width={40}
+            height={40}
+            style={{ height: "40px", minHeight: "40px" }}
+            className="w-[40px] shrink-0 object-cover object-left transition-[width] duration-200 ease-out group-hover:!w-[140px] group-focus-within:!w-[140px]"
           />
         </div>
 
         {/* Nav items */}
-        <ul className="flex flex-1 flex-col gap-2 p-3" role="list">
+        <ul className="flex flex-1 flex-col gap-2 px-[16px] py-3" role="list">
           {items.map(({ label, href, icon: Icon }) => {
             const active = isActive(pathname, href);
             return (
@@ -130,7 +128,7 @@ export function AppSidebar({
                   aria-current={active ? "page" : undefined}
                   title={label}
                   className={cn(
-                    "flex h-12 items-center gap-3 rounded-md px-[12px]",
+                    "flex h-[40px] items-center gap-3 rounded-md px-[8px]",
                     "text-sm font-medium transition-colors",
                     "focus-visible:outline-none focus-visible:ring-2",
                     "focus-visible:ring-brand-500 focus-visible:ring-offset-1",

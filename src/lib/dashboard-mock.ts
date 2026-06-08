@@ -68,6 +68,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:45 PM", orderValue: 840,
     dispatchClass: "Frozen", monitoringStatus: "Breach",
     rider: { id: "R01", name: "Rajesh Kumar", phone: "+91 9034565762" },
+    payment: { type: "COD", amount: 840 },
     status: "To be Packed",
     items: [{ name: "Frozen Peas 500g", qty: 2 }, { name: "Ice Cream 1L", qty: 1 }],
     // VISUAL-QA (fix E): enriched to the design's filled timeline steps — Order
@@ -89,6 +90,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:55 PM", orderValue: 1250,
     dispatchClass: "Chilled", monitoringStatus: "At Risk",
     rider: { id: "R02", name: "Suresh Yadav", phone: "+91 9876543210" },
+    payment: { type: "Prepaid", amount: 1250 },
     status: "Out for Delivery",
     items: [{ name: "Yogurt 400g", qty: 3 }, { name: "Fresh Milk 1L", qty: 2 }],
     timeline: [
@@ -106,6 +108,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:35 PM", orderValue: 320,
     dispatchClass: "Ambient", monitoringStatus: "On Time",
     rider: { id: "R03", name: "Vikram Das", phone: "+91 9123456780" },
+    payment: { type: "COD", amount: 320 },
     status: "Out for Delivery",
     items: [{ name: "Chips 150g", qty: 4 }, { name: "Cookies 250g", qty: 2 }],
     timeline: [
@@ -123,6 +126,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 08:15 PM", orderValue: 2100,
     dispatchClass: "Frozen", monitoringStatus: "Breach",
     rider: { id: "R04", name: "Arun Mishra", phone: "+91 9988776655" },
+    payment: { type: "Prepaid", amount: 2100 },
     status: "RTO",
     items: [{ name: "Frozen Fish 1kg", qty: 1 }, { name: "Frozen Chicken 500g", qty: 2 }],
     timeline: [
@@ -139,6 +143,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 08:45 PM", orderValue: 680,
     dispatchClass: "Chilled", monitoringStatus: "At Risk",
     rider: { id: "R05", name: "Ravi Teja", phone: "+91 9012345678" },
+    payment: { type: "COD", amount: 680 },
     status: "Delivery Attempted",
     items: [{ name: "Paneer 200g", qty: 2 }, { name: "Curd 500ml", qty: 1 }],
     timeline: [
@@ -157,6 +162,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 07:15 PM", orderValue: 450,
     dispatchClass: "Ambient", monitoringStatus: "On Time",
     rider: { id: "R06", name: "Santosh Kumar", phone: "+91 9876012345" },
+    payment: { type: "Prepaid", amount: 450 },
     status: "Delivered",
     items: [{ name: "Biscuits 400g", qty: 3 }, { name: "Juice 1L", qty: 2 }],
     timeline: [
@@ -174,6 +180,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:50 PM", orderValue: 930,
     dispatchClass: "Chilled", monitoringStatus: "On Time",
     rider: null,
+    payment: { type: "COD", amount: 930 },
     status: "Ready",
     items: [{ name: "Cheese Slices 200g", qty: 1 }, { name: "Butter 100g", qty: 2 }],
     timeline: [
@@ -189,6 +196,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:30 PM", orderValue: 760,
     dispatchClass: "Ambient", monitoringStatus: "On Time",
     rider: { id: "R07", name: "Ganesh Rao", phone: "+91 9812345670" },
+    payment: { type: "Prepaid", amount: 760 },
     status: "Assigned",
     items: [{ name: "Rice 5kg", qty: 1 }, { name: "Dal 1kg", qty: 2 }],
     timeline: [
@@ -205,6 +213,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 07:45 PM", orderValue: 1480,
     dispatchClass: "Frozen", monitoringStatus: "On Time",
     rider: { id: "R08", name: "Deepak Singh", phone: "+91 9034567891" },
+    payment: { type: "COD", amount: 1480 },
     status: "Delivered",
     items: [{ name: "Frozen Prawns 500g", qty: 2 }, { name: "Ice Cream 500ml", qty: 3 }],
     timeline: [
@@ -222,6 +231,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 10:00 PM", orderValue: 580,
     dispatchClass: "Chilled", monitoringStatus: "On Time",
     rider: null,
+    payment: { type: "Prepaid", amount: 580 },
     status: "To be Packed",
     items: [{ name: "Greek Yogurt 200g", qty: 4 }, { name: "Smoothie 330ml", qty: 2 }],
     timeline: [
@@ -234,16 +244,16 @@ export const MOCK_ORDERS: Order[] = [
 // ─── Riders on Shift ──────────────────────────────────────────────────────────
 
 export const MOCK_SHIFT_RIDERS: ShiftRider[] = [
-  { id: "R01", name: "Rajesh Kumar",  phone: "+91 9034565762", initials: "RK" },
-  { id: "R02", name: "Suresh Yadav",  phone: "+91 9876543210", initials: "SY" },
-  { id: "R03", name: "Vikram Das",    phone: "+91 9123456780", initials: "VD" },
-  { id: "R04", name: "Arun Mishra",   phone: "+91 9988776655", initials: "AM" },
-  { id: "R05", name: "Ravi Teja",     phone: "+91 9012345678", initials: "RT" },
-  { id: "R06", name: "Santosh Kumar", phone: "+91 9876012345", initials: "SK" },
-  { id: "R07", name: "Ganesh Rao",    phone: "+91 9812345670", initials: "GR" },
-  { id: "R08", name: "Deepak Singh",  phone: "+91 9034567891", initials: "DS" },
-  { id: "R09", name: "Ramesh Patil",  phone: "+91 9765432100", initials: "RP" },
-  { id: "R10", name: "Sanjay Gupta",  phone: "+91 9654321090", initials: "SG" },
+  { id: "R01", name: "Rajesh Kumar",  phone: "+91 9034565762", initials: "RK", load: null, eta: "07:23 PM" },
+  { id: "R02", name: "Suresh Yadav",  phone: "+91 9876543210", initials: "SY", load: 2,    eta: "07:23 PM" },
+  { id: "R03", name: "Vikram Das",    phone: "+91 9123456780", initials: "VD", load: 1,    eta: "07:45 PM" },
+  { id: "R04", name: "Arun Mishra",   phone: "+91 9988776655", initials: "AM", load: 3,    eta: "08:00 PM" },
+  { id: "R05", name: "Ravi Teja",     phone: "+91 9012345678", initials: "RT", load: null, eta: "08:00 PM" },
+  { id: "R06", name: "Santosh Kumar", phone: "+91 9876012345", initials: "SK", load: 2,    eta: "08:15 PM" },
+  { id: "R07", name: "Ganesh Rao",    phone: "+91 9812345670", initials: "GR", load: 1,    eta: "08:15 PM" },
+  { id: "R08", name: "Deepak Singh",  phone: "+91 9034567891", initials: "DS", load: 4,    eta: "08:30 PM" },
+  { id: "R09", name: "Ramesh Patil",  phone: "+91 9765432100", initials: "RP", load: null, eta: "08:30 PM" },
+  { id: "R10", name: "Sanjay Gupta",  phone: "+91 9654321090", initials: "SG", load: 2,    eta: "08:45 PM" },
 ];
 
 // ─── Eligible Riders for Assignment ──────────────────────────────────────────

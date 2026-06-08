@@ -1,6 +1,7 @@
 // ─── Primitives ───────────────────────────────────────────────────────────────
 
 export type DispatchClass    = "Frozen" | "Chilled" | "Ambient";
+export type PaymentType      = "COD" | "Prepaid";
 export type MonitoringStatus = "On Time" | "At Risk" | "Breach";
 export type EventActor       = "system" | "dispatcher" | "rider";
 
@@ -85,6 +86,7 @@ export interface Order {
   dispatchClass:    DispatchClass;
   monitoringStatus: MonitoringStatus;
   rider:            AssignedRider | null;
+  payment:          { type: PaymentType; amount: number };
   status:           OrderStatus;
   items:            OrderItem[];
   timeline:         OrderEvent[];
@@ -96,6 +98,8 @@ export interface ShiftRider {
   name:     string;
   phone:    string;
   initials: string;
+  load?:    number | null;   // active order count — Busy tab only
+  eta?:     string;          // expected return time — Busy tab only
 }
 
 /** GET /api/riders/eligible  →  EligibleRider[] */
@@ -112,27 +116,33 @@ export interface EligibleRider {
 // Becomes URLSearchParams when passed to /api/orders
 
 export interface OrderFilters {
-  tab:       OrderTab;
-  orderId:   string;
-  orderDate: string;
-  address:   string;
-  etaDate:   string;
-  rider:     string;
-  status:    string;
-  page:      number;
-  pageSize:  number;
+  tab:            OrderTab;
+  orderId:        string;
+  orderDate:      string;
+  address:        string;
+  etaDate:        string;
+  rider:          string;
+  status:         string;
+  orderClass:     string;
+  paymentSearch:  string;
+  timelineStatus: string;
+  page:           number;
+  pageSize:       number;
 }
 
 export const DEFAULT_FILTERS: OrderFilters = {
-  tab:       "All",
-  orderId:   "",
-  orderDate: "",
-  address:   "",
-  etaDate:   "",
-  rider:     "",
-  status:    "",
-  page:      1,
-  pageSize:  10,
+  tab:            "All",
+  orderId:        "",
+  orderDate:      "",
+  address:        "",
+  etaDate:        "",
+  rider:          "",
+  status:         "",
+  orderClass:     "",
+  paymentSearch:  "",
+  timelineStatus: "",
+  page:           1,
+  pageSize:       10,
 };
 
 // ─── Rider management (spec §5.4 / §6) ────────────────────────────────────────

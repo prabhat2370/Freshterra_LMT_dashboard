@@ -94,24 +94,21 @@ export function RosterPagination({
         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
 
-      <div className="flex flex-col items-center gap-[3px]">
-        <div className="flex items-center gap-1">
-          <select
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            aria-label="Rows per page"
-            className="appearance-none bg-transparent text-sm font-normal text-text-secondary focus:outline-none"
-          >
-            {PAGE_SIZE_OPTIONS.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none h-3 w-3 text-text-grey" aria-hidden="true" />
-        </div>
-        <div className="h-px w-[42px] rounded-full bg-brand-500" />
-        </div>
+      <div className="flex items-center gap-1">
+        <select
+          value={pageSize}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          aria-label="Rows per page"
+          className="appearance-none bg-transparent text-sm font-normal text-text-secondary focus:outline-none"
+        >
+          {PAGE_SIZE_OPTIONS.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <ChevronDown className="pointer-events-none h-3 w-3 text-text-grey" aria-hidden="true" />
+      </div>
       </nav>
     </div>
   );

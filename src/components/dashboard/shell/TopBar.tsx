@@ -158,12 +158,12 @@ export function TopBar({
               // VISUAL-QA (RM-08): chip is text + chevron only (gap 5) — the
               // leading location-pin icon is NOT in the design; removed.
               "flex h-[33px] items-center gap-[5px] rounded-[length:var(--radius-chip)]",
-              "border border-grey-200 bg-background px-3 text-sm text-text-secondary",
+              "border border-grey-200 bg-background px-3",
               "transition-colors hover:bg-grey-50",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
             )}
           >
-            <span className="max-w-[260px] truncate">{location.address}</span>
+            <span className="max-w-[262px] truncate text-xs font-normal leading-[140%] text-black">{location.address}</span>
             <ChevronDown className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
           </button>
         )}
@@ -177,11 +177,11 @@ export function TopBar({
             aria-label="Log out"
             className={cn(
               "flex h-[33px] w-[33px] items-center justify-center rounded-md",
-              "text-text-secondary transition-colors hover:bg-grey-100",
+              "text-black transition-colors hover:bg-grey-100",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
             )}
           >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <LogOut className="h-[18px] w-[19px]" aria-hidden="true" />
           </button>
         )}
       </div>
