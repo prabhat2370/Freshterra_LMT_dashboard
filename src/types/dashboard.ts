@@ -1,6 +1,7 @@
 // ─── Primitives ───────────────────────────────────────────────────────────────
 
 export type DispatchClass    = "Frozen" | "Chilled" | "Ambient";
+export type PaymentType      = "COD" | "Prepaid";
 export type MonitoringStatus = "On Time" | "At Risk" | "Breach";
 export type EventActor       = "system" | "dispatcher" | "rider";
 
@@ -85,6 +86,7 @@ export interface Order {
   dispatchClass:    DispatchClass;
   monitoringStatus: MonitoringStatus;
   rider:            AssignedRider | null;
+  payment:          { type: PaymentType; amount: number };
   status:           OrderStatus;
   items:            OrderItem[];
   timeline:         OrderEvent[];
@@ -96,6 +98,8 @@ export interface ShiftRider {
   name:     string;
   phone:    string;
   initials: string;
+  load?:    number | null;   // active order count — Busy tab only
+  eta?:     string;          // expected return time — Busy tab only
 }
 
 /** GET /api/riders/eligible  →  EligibleRider[] */
@@ -112,25 +116,185 @@ export interface EligibleRider {
 // Becomes URLSearchParams when passed to /api/orders
 
 export interface OrderFilters {
-  tab:       OrderTab;
-  orderId:   string;
-  orderDate: string;
-  address:   string;
-  etaDate:   string;
-  rider:     string;
-  status:    string;
-  page:      number;
-  pageSize:  number;
+  tab:            OrderTab;
+  orderId:        string;
+  orderDate:      string;
+  address:        string;
+  etaDate:        string;
+  rider:          string;
+  status:         string;
+  orderClass:     string;
+  paymentSearch:  string;
+  timelineStatus: string;
+  page:           number;
+  pageSize:       number;
 }
 
 export const DEFAULT_FILTERS: OrderFilters = {
-  tab:       "All",
-  orderId:   "",
-  orderDate: "",
-  address:   "",
-  etaDate:   "",
-  rider:     "",
-  status:    "",
-  page:      1,
-  pageSize:  10,
+  tab:            "All",
+  orderId:        "",
+  orderDate:      "",
+  address:        "",
+  etaDate:        "",
+  rider:          "",
+  status:         "",
+  orderClass:     "",
+  paymentSearch:  "",
+  timelineStatus: "",
+  page:           1,
+  pageSize:       10,
 };
+
+// ─── Rider management (spec §5.4 / §6) ────────────────────────────────────────
+// Additive: pilot screen 5 "Rider management" roster table.
+
+export type RiderPresenceStatus = "Active" | "Inactive" | "Not Present";
+export type KycStatus           = "Verified" | "Pending" | "Rejected";
+
+/** GET /api/riders/roster  →  RiderRow[] (Rider management table row) */
+export interface RiderRow {
+  id:             string;   // e.g. "R-1001"
+  name:           string;
+  phone:          string;
+  warehouse:      string;
+  lastPresentOn:  string;   // display "16 Jul 2026 · 09:03 PM"
+  kycStatus:      KycStatus;
+  currentStatus:  RiderPresenceStatus;
+}
+
+/** Filters for the Rider management table (→ URLSearchParams on /api/riders/roster) */
+export interface RiderRosterFilters {
+  rider:      string;
+  phone:      string;
+  warehouse:  string;
+  lastDate:   string;
+  onboarding: string;
+  status:     string;
+  page:       number;
+  pageSize:   number;
+}
+
+export const DEFAULT_RIDER_FILTERS: RiderRosterFilters = {
+  rider:      "",
+  phone:      "",
+  warehouse:  "",
+  lastDate:   "",
+  onboarding: "",
+  status:     "",
+  page:       1,
+  pageSize:   13, // VISUAL-QA (fix D): default roster page size is 13 (spec §5.4 + design).
+};
+
+/** Top-of-page KPI strip on Rider management (spec §5.4, 5 cards) */
+export interface RiderRosterMetrics {
+  totalRiders:  number;
+  onboarded:    number;
+  pending:      number;
+  presentToday: number;
+  active:       number;
+}
+
+// ─── Rider detail / Port View (spec §5.5) ─────────────────────────────────────
+
+/** A single current order shown in the rider-detail "Orders" sub-table */
+export interface RiderCurrentOrder {
+  orderId:  string;
+  location: string;
+  date:     string;
+  status:   OrderStatus;   // §5.5/§5.11 — Management orders table has a Status Badge column
+}
+
+/** GET /api/riders/:id  →  RiderDetail (Port View profile) */
+export interface RiderDetail {
+  id:               string;   // "R-1001"
+  name:             string;
+  initials:         string;
+  phone:            string;
+  status:           RiderPresenceStatus;
+  rating:           number;   // e.g. 4.8
+  totalDeliveries:  number;
+  todaysDeliveries: number;
+  // Profile field grid
+  vehicleType:      string;   // "Two Wheeler"
+  registration:    string;    // "KA 01 AB 1234"
+  pan:              string;
+  aadhar:           string;
+  accountHolder:    string;
+  accountNumber:    string;
+  homeStore:        string;   // §5.5/§5.11 — "Megamart Store, Jagdeep nagar"
+  brand:            string;   // §5.5/§5.11 — "Honda"
+  drivingLicense:   string;   // §5.5/§5.11 — "KA0120190012345"
+  ifscCode:         string;   // §5.5/§5.11 — "SBIN0001234"
+  // Top-of-page KPI strip (§5.5 — 3rd card, CORRECTED from 2 cards)
+  successRate:      number;   // §5.11 — 98.5 (%)
+  // Performance (last 30 days)
+  perfTotal:        number;
+  perfOnTime:       number;
+  perfLate:         number;
+  perfFailed:       number;   // §5.5/§5.11 — Performance 4th card (CORRECTED from 3)
+  // Right-column "Today's Attendance" card (§5.5/§5.11 — NEW)
+  todayAttendance: {
+    checkIn:     string;            // "9:02 AM"
+    checkOut:    string;            // "—" when none
+    hoursWorked: string;            // "5h 30m"
+    status:      RiderPresenceStatus;
+  };
+  currentOrders:    RiderCurrentOrder[];
+}
+
+// ─── Settings (spec §5.7) — NEW ───────────────────────────────────────────────
+
+/** GET /api/settings → DispatchSettings (Settings screen: three toggle-gated sections) */
+export interface DispatchSettings {
+  dispatchEnabled:          boolean;  // §5.7 Section A toggle
+  breachThresholdPct:       number;   // 20  (suffix "%")
+  secondBreachThresholdPct: number;   // 40  (suffix "%")
+  autoAssignTimeoutPct:     number;   // 40  (suffix "%")
+  otpEnabled:               boolean;  // §5.7 Section B toggle
+  valueBasedOtpAmount:      number;   // 500 (suffix "₹")
+  geofenceEnabled:          boolean;  // §5.7 Section C toggle
+  geofenceRadiusMeters:     number;   // 500 (suffix "meters")
+}
+
+// ─── Sign in (spec §5.9) — NEW (mock-only, no real auth — §9 Q10) ─────────────
+
+/** Credentials posted from the Sign in form (POST /api/auth/signin) */
+export interface SignInForm {
+  email:    string;
+  password: string;
+}
+
+// ─── Update Attendance drawer (spec §5.6) ────────────────────────────────────
+
+/** Draft payload posted from the Update Attendance drawer (PUT /api/riders/:id/attendance) */
+export interface AttendanceDraft {
+  riderId:      string;
+  riderName:    string;
+  punchInTime:  string;   // "" until selected
+  punchOutTime: string;
+  reason:       string;   // max 240 chars (UI enforces counter)
+}
+
+export const ATTENDANCE_REASON_MAX = 240;
+
+// ─── Logs (spec §5.8) ─────────────────────────────────────────────────────────
+// OrderEvent above is the compact order-timeline shape; the Logs screen needs a
+// richer log entry (actor role, optional reason, badge status, timestamp).
+
+export type LogStatus =
+  | "Order Assigned"
+  | "At Risk"
+  | "Delivered"
+  | "Delivery Attempted"
+  | "Delayed";
+
+/** GET /api/orders/:id/logs  →  LogEntry[] (Logs vertical timeline) */
+export interface LogEntry {
+  id:        string;
+  orderId:   string;
+  actor:     string;   // "Pankaj Jain (Store Manager)"
+  riderName: string;
+  reason?:   string;
+  timestamp: string;   // "June 10th, 2026 · 2:30 PM"
+  status:    LogStatus;
+}

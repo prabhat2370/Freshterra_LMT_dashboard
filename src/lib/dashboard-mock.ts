@@ -8,6 +8,8 @@
  *  MOCK_ORDERS        →  GET /api/orders?{OrderFilters as URLSearchParams}
  *  MOCK_SHIFT_RIDERS  →  GET /api/riders?shiftStatus={RiderShiftTab}
  *  MOCK_ELIGIBLE      →  GET /api/riders/eligible
+ *  MOCK_DISPATCH_SETTINGS → GET /api/settings (PUT to save)
+ *  signIn()           →  POST /api/auth/signin (mock-only, no real auth — §9 Q10)
  */
 
 import type {
@@ -17,6 +19,14 @@ import type {
   Order,
   ShiftRider,
   EligibleRider,
+  RiderRow,
+  RiderRosterMetrics,
+  RiderRosterFilters,
+  RiderDetail,
+  AttendanceDraft,
+  LogEntry,
+  DispatchSettings,
+  SignInForm,
 } from "@/types/dashboard";
 
 // ─── Metrics ──────────────────────────────────────────────────────────────────
@@ -58,11 +68,18 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:45 PM", orderValue: 840,
     dispatchClass: "Frozen", monitoringStatus: "Breach",
     rider: { id: "R01", name: "Rajesh Kumar", phone: "+91 9034565762" },
+    payment: { type: "COD", amount: 840 },
     status: "To be Packed",
     items: [{ name: "Frozen Peas 500g", qty: 2 }, { name: "Ice Cream 1L", qty: 1 }],
+    // VISUAL-QA (fix E): enriched to the design's filled timeline steps — Order
+    // Placed / Packing Started / Assigned to Rider / Out for Delivery (with
+    // plausible times). The trailing "Expected Delivery" hollow/future step is
+    // rendered separately by the page from `eta` (16 Jul, 09:45 PM). Types unchanged.
     timeline: [
-      { event: "Order Placed", time: "09:03 PM", actor: "system" },
-      { event: "To be Packed", time: "09:03 PM", actor: "system" },
+      { event: "Order Placed",     time: "09:03 PM", actor: "system" },
+      { event: "Packing Started",  time: "09:07 PM", actor: "system" },
+      { event: "Assigned to Rider", time: "09:14 PM", actor: "system" },
+      { event: "Out for Delivery", time: "09:21 PM", actor: "rider"  },
     ],
   },
   {
@@ -73,6 +90,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:55 PM", orderValue: 1250,
     dispatchClass: "Chilled", monitoringStatus: "At Risk",
     rider: { id: "R02", name: "Suresh Yadav", phone: "+91 9876543210" },
+    payment: { type: "Prepaid", amount: 1250 },
     status: "Out for Delivery",
     items: [{ name: "Yogurt 400g", qty: 3 }, { name: "Fresh Milk 1L", qty: 2 }],
     timeline: [
@@ -90,6 +108,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:35 PM", orderValue: 320,
     dispatchClass: "Ambient", monitoringStatus: "On Time",
     rider: { id: "R03", name: "Vikram Das", phone: "+91 9123456780" },
+    payment: { type: "COD", amount: 320 },
     status: "Out for Delivery",
     items: [{ name: "Chips 150g", qty: 4 }, { name: "Cookies 250g", qty: 2 }],
     timeline: [
@@ -107,6 +126,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 08:15 PM", orderValue: 2100,
     dispatchClass: "Frozen", monitoringStatus: "Breach",
     rider: { id: "R04", name: "Arun Mishra", phone: "+91 9988776655" },
+    payment: { type: "Prepaid", amount: 2100 },
     status: "RTO",
     items: [{ name: "Frozen Fish 1kg", qty: 1 }, { name: "Frozen Chicken 500g", qty: 2 }],
     timeline: [
@@ -123,6 +143,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 08:45 PM", orderValue: 680,
     dispatchClass: "Chilled", monitoringStatus: "At Risk",
     rider: { id: "R05", name: "Ravi Teja", phone: "+91 9012345678" },
+    payment: { type: "COD", amount: 680 },
     status: "Delivery Attempted",
     items: [{ name: "Paneer 200g", qty: 2 }, { name: "Curd 500ml", qty: 1 }],
     timeline: [
@@ -141,6 +162,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 07:15 PM", orderValue: 450,
     dispatchClass: "Ambient", monitoringStatus: "On Time",
     rider: { id: "R06", name: "Santosh Kumar", phone: "+91 9876012345" },
+    payment: { type: "Prepaid", amount: 450 },
     status: "Delivered",
     items: [{ name: "Biscuits 400g", qty: 3 }, { name: "Juice 1L", qty: 2 }],
     timeline: [
@@ -158,6 +180,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:50 PM", orderValue: 930,
     dispatchClass: "Chilled", monitoringStatus: "On Time",
     rider: null,
+    payment: { type: "COD", amount: 930 },
     status: "Ready",
     items: [{ name: "Cheese Slices 200g", qty: 1 }, { name: "Butter 100g", qty: 2 }],
     timeline: [
@@ -173,6 +196,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 09:30 PM", orderValue: 760,
     dispatchClass: "Ambient", monitoringStatus: "On Time",
     rider: { id: "R07", name: "Ganesh Rao", phone: "+91 9812345670" },
+    payment: { type: "Prepaid", amount: 760 },
     status: "Assigned",
     items: [{ name: "Rice 5kg", qty: 1 }, { name: "Dal 1kg", qty: 2 }],
     timeline: [
@@ -189,6 +213,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 07:45 PM", orderValue: 1480,
     dispatchClass: "Frozen", monitoringStatus: "On Time",
     rider: { id: "R08", name: "Deepak Singh", phone: "+91 9034567891" },
+    payment: { type: "COD", amount: 1480 },
     status: "Delivered",
     items: [{ name: "Frozen Prawns 500g", qty: 2 }, { name: "Ice Cream 500ml", qty: 3 }],
     timeline: [
@@ -206,6 +231,7 @@ export const MOCK_ORDERS: Order[] = [
     eta: "16 Jul, 10:00 PM", orderValue: 580,
     dispatchClass: "Chilled", monitoringStatus: "On Time",
     rider: null,
+    payment: { type: "Prepaid", amount: 580 },
     status: "To be Packed",
     items: [{ name: "Greek Yogurt 200g", qty: 4 }, { name: "Smoothie 330ml", qty: 2 }],
     timeline: [
@@ -218,16 +244,16 @@ export const MOCK_ORDERS: Order[] = [
 // ─── Riders on Shift ──────────────────────────────────────────────────────────
 
 export const MOCK_SHIFT_RIDERS: ShiftRider[] = [
-  { id: "R01", name: "Rajesh Kumar",  phone: "+91 9034565762", initials: "RK" },
-  { id: "R02", name: "Suresh Yadav",  phone: "+91 9876543210", initials: "SY" },
-  { id: "R03", name: "Vikram Das",    phone: "+91 9123456780", initials: "VD" },
-  { id: "R04", name: "Arun Mishra",   phone: "+91 9988776655", initials: "AM" },
-  { id: "R05", name: "Ravi Teja",     phone: "+91 9012345678", initials: "RT" },
-  { id: "R06", name: "Santosh Kumar", phone: "+91 9876012345", initials: "SK" },
-  { id: "R07", name: "Ganesh Rao",    phone: "+91 9812345670", initials: "GR" },
-  { id: "R08", name: "Deepak Singh",  phone: "+91 9034567891", initials: "DS" },
-  { id: "R09", name: "Ramesh Patil",  phone: "+91 9765432100", initials: "RP" },
-  { id: "R10", name: "Sanjay Gupta",  phone: "+91 9654321090", initials: "SG" },
+  { id: "R01", name: "Rajesh Kumar",  phone: "+91 9034565762", initials: "RK", load: null, eta: "07:23 PM" },
+  { id: "R02", name: "Suresh Yadav",  phone: "+91 9876543210", initials: "SY", load: 2,    eta: "07:23 PM" },
+  { id: "R03", name: "Vikram Das",    phone: "+91 9123456780", initials: "VD", load: 1,    eta: "07:45 PM" },
+  { id: "R04", name: "Arun Mishra",   phone: "+91 9988776655", initials: "AM", load: 3,    eta: "08:00 PM" },
+  { id: "R05", name: "Ravi Teja",     phone: "+91 9012345678", initials: "RT", load: null, eta: "08:00 PM" },
+  { id: "R06", name: "Santosh Kumar", phone: "+91 9876012345", initials: "SK", load: 2,    eta: "08:15 PM" },
+  { id: "R07", name: "Ganesh Rao",    phone: "+91 9812345670", initials: "GR", load: 1,    eta: "08:15 PM" },
+  { id: "R08", name: "Deepak Singh",  phone: "+91 9034567891", initials: "DS", load: 4,    eta: "08:30 PM" },
+  { id: "R09", name: "Ramesh Patil",  phone: "+91 9765432100", initials: "RP", load: null, eta: "08:30 PM" },
+  { id: "R10", name: "Sanjay Gupta",  phone: "+91 9654321090", initials: "SG", load: 2,    eta: "08:45 PM" },
 ];
 
 // ─── Eligible Riders for Assignment ──────────────────────────────────────────
@@ -244,3 +270,163 @@ export const MOCK_ELIGIBLE_RIDERS: EligibleRider[] = [
   { id: "R09", name: "Ramesh Patil",  phone: "+91 9765432100", initials: "RP", idleSinceMinutes: 15, idleSinceDisplay: "15 min" },
   { id: "R10", name: "Sanjay Gupta",  phone: "+91 9654321090", initials: "SG", idleSinceMinutes: 22, idleSinceDisplay: "22 min" },
 ];
+
+// ─── Rider Management roster (spec §5.4) ──────────────────────────────────────
+
+export const MOCK_RIDER_ROSTER_METRICS: RiderRosterMetrics = {
+  totalRiders:  1247,
+  onboarded:    43,
+  pending:      47,
+  presentToday: 700,
+  active:       510,
+};
+
+export const MOCK_RIDER_ROWS: RiderRow[] = [
+  { id: "R-1001", name: "Rajesh Kumar",  phone: "+91 9034565762", warehouse: "Koramangala DC", lastPresentOn: "16 Jul 2026 · 09:03 PM", kycStatus: "Verified", currentStatus: "Active"      },
+  { id: "R-1002", name: "Suresh Yadav",  phone: "+91 9876543210", warehouse: "HSR Layout DC",  lastPresentOn: "16 Jul 2026 · 08:41 PM", kycStatus: "Verified", currentStatus: "Active"      },
+  { id: "R-1003", name: "Vikram Das",    phone: "+91 9123456780", warehouse: "Indiranagar DC", lastPresentOn: "15 Jul 2026 · 07:12 PM", kycStatus: "Pending",  currentStatus: "Inactive"    },
+  { id: "R-1004", name: "Arun Mishra",   phone: "+91 9988776655", warehouse: "Koramangala DC", lastPresentOn: "16 Jul 2026 · 06:55 PM", kycStatus: "Verified", currentStatus: "Not Present" },
+  { id: "R-1005", name: "Ravi Teja",     phone: "+91 9012345678", warehouse: "Whitefield DC",  lastPresentOn: "16 Jul 2026 · 09:20 PM", kycStatus: "Verified", currentStatus: "Active"      },
+  { id: "R-1006", name: "Santosh Kumar", phone: "+91 9876012345", warehouse: "HSR Layout DC",  lastPresentOn: "14 Jul 2026 · 05:30 PM", kycStatus: "Rejected", currentStatus: "Inactive"    },
+  { id: "R-1007", name: "Ganesh Rao",    phone: "+91 9812345670", warehouse: "Indiranagar DC", lastPresentOn: "16 Jul 2026 · 08:02 PM", kycStatus: "Verified", currentStatus: "Active"      },
+  { id: "R-1008", name: "Deepak Singh",  phone: "+91 9034567891", warehouse: "Whitefield DC",  lastPresentOn: "16 Jul 2026 · 07:48 PM", kycStatus: "Pending",  currentStatus: "Not Present" },
+  { id: "R-1009", name: "Ramesh Patil",  phone: "+91 9765432100", warehouse: "Koramangala DC", lastPresentOn: "16 Jul 2026 · 09:11 PM", kycStatus: "Verified", currentStatus: "Active"      },
+  { id: "R-1010", name: "Sanjay Gupta",  phone: "+91 9654321090", warehouse: "HSR Layout DC",  lastPresentOn: "13 Jul 2026 · 04:15 PM", kycStatus: "Verified", currentStatus: "Inactive"    },
+];
+
+// ─── Rider Detail / Port View (spec §5.5) ─────────────────────────────────────
+
+export const MOCK_RIDER_DETAIL: RiderDetail = {
+  id: "R-1001", name: "Rajesh Kumar", initials: "RK",
+  phone: "+91 9034565762", status: "Active", rating: 4.8,
+  totalDeliveries: 1247, todaysDeliveries: 12,
+  vehicleType: "Two Wheeler", registration: "KA 01 AB 1234",
+  pan: "ABCDE1234F", aadhar: "XXXX XXXX 1234",
+  accountHolder: "Rajesh Kumar", accountNumber: "XXXXXX7890",
+  homeStore: "Megamart Store, Jagdeep nagar",
+  brand: "Honda", drivingLicense: "KA0120190012345", ifscCode: "SBIN0001234",
+  successRate: 98.5,
+  perfTotal: 160, perfOnTime: 156, perfLate: 3, perfFailed: 1,
+  todayAttendance: {
+    checkIn: "9:02 AM", checkOut: "—", hoursWorked: "5h 30m", status: "Active",
+  },
+  currentOrders: [
+    { orderId: "#12456", location: "Koramangala 5th Block", date: "16 Jul 2026", status: "Out for Delivery" },
+    { orderId: "#12490", location: "HSR Layout Sector 3",   date: "16 Jul 2026", status: "Assigned"         },
+    { orderId: "#12492", location: "Indiranagar Stage 2",   date: "16 Jul 2026", status: "Delivered"        },
+  ],
+};
+
+// ─── Dispatch Settings (spec §5.7) ────────────────────────────────────────────
+
+export const MOCK_DISPATCH_SETTINGS: DispatchSettings = {
+  dispatchEnabled:          true,
+  breachThresholdPct:       20,
+  secondBreachThresholdPct: 40,
+  autoAssignTimeoutPct:     40,
+  otpEnabled:               true,
+  valueBasedOtpAmount:      500,
+  geofenceEnabled:          true,
+  geofenceRadiusMeters:     500,
+};
+
+// ─── Attendance draft (spec §5.6) ─────────────────────────────────────────────
+
+export const MOCK_ATTENDANCE_DRAFT: AttendanceDraft = {
+  riderId: "R-1001", riderName: "Pankaj Kumar",
+  punchInTime: "", punchOutTime: "", reason: "",
+};
+
+// ─── Logs timeline (spec §5.8) ────────────────────────────────────────────────
+
+export const MOCK_LOG_ENTRIES: LogEntry[] = [
+  { id: "L1", orderId: "#12456", actor: "Pankaj Jain (Store Manager)", riderName: "Rajesh Kumar", timestamp: "June 10th, 2026 · 2:30 PM", status: "Order Assigned" },
+  { id: "L2", orderId: "#12456", actor: "System",                       riderName: "Rajesh Kumar", reason: "ETA +5 mins", timestamp: "June 10th, 2026 · 2:42 PM", status: "At Risk" },
+  { id: "L3", orderId: "#12456", actor: "Rajesh Kumar (Rider)",         riderName: "Rajesh Kumar", reason: "Customer not reachable", timestamp: "June 10th, 2026 · 3:05 PM", status: "Delivery Attempted" },
+  { id: "L4", orderId: "#12456", actor: "System",                       riderName: "Rajesh Kumar", timestamp: "June 10th, 2026 · 3:10 PM", status: "Delayed" },
+  { id: "L5", orderId: "#12456", actor: "Rajesh Kumar (Rider)",         riderName: "Rajesh Kumar", timestamp: "June 10th, 2026 · 3:18 PM", status: "Delivered" },
+];
+
+// ─── Service accessors (TODO(api): swap mock → fetch()) ───────────────────────
+// Same pattern as page.tsx fetch*: signatures stay stable, only bodies change.
+
+/** GET /api/riders/roster/metrics */
+export async function fetchRiderRosterMetrics(): Promise<RiderRosterMetrics> {
+  // TODO(api): const res = await fetch("/api/riders/roster/metrics"); return res.json();
+  return MOCK_RIDER_ROSTER_METRICS;
+}
+
+/** GET /api/riders/roster?{RiderRosterFilters as URLSearchParams} */
+export async function fetchRiderRoster(
+  f: RiderRosterFilters = { rider: "", phone: "", warehouse: "", lastDate: "", onboarding: "", status: "", page: 1, pageSize: 10 }
+): Promise<{ rows: RiderRow[]; totalCount: number }> {
+  // TODO(api): const res = await fetch(`/api/riders/roster?${new URLSearchParams(...)}`); return res.json();
+  let rows = [...MOCK_RIDER_ROWS];
+  if (f.rider)     rows = rows.filter(r => r.name.toLowerCase().includes(f.rider.toLowerCase()));
+  if (f.phone)     rows = rows.filter(r => r.phone.includes(f.phone));
+  if (f.warehouse) rows = rows.filter(r => r.warehouse === f.warehouse);
+  if (f.status)    rows = rows.filter(r => r.currentStatus === f.status);
+  const totalCount = rows.length;
+  const start = (f.page - 1) * f.pageSize;
+  return { rows: rows.slice(start, start + f.pageSize), totalCount };
+}
+
+/** GET /api/riders/:id — null on unknown id (404 contract, review finding). */
+export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> {
+  // TODO(api): const res = await fetch(`/api/riders/${encodeURIComponent(id)}`);
+  //            return res.ok ? res.json() : null;
+  const row = MOCK_RIDER_ROWS.find((r) => r.id === id);
+  if (!row) return null;
+  // Mock: thread the roster row's identity through the canned profile so each
+  // rider's detail page shows their own name/status.
+  return {
+    ...MOCK_RIDER_DETAIL,
+    id: row.id,
+    name: row.name,
+    initials: row.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase(),
+    phone: row.phone,
+    status: row.currentStatus,
+  };
+}
+
+/** GET /api/riders/eligible — reassign drawer candidate list */
+export async function fetchEligibleRiders(): Promise<EligibleRider[]> {
+  // TODO(api): const res = await fetch("/api/riders/eligible"); return res.json();
+  return MOCK_ELIGIBLE_RIDERS;
+}
+
+/** PUT /api/riders/:id/attendance */
+export async function submitAttendance(draft: AttendanceDraft): Promise<{ ok: true }> {
+  // TODO(api): await fetch(`/api/riders/${draft.riderId}/attendance`, { method: "PUT", body: JSON.stringify(draft) });
+  void draft;
+  return { ok: true };
+}
+
+/** GET /api/orders/:id/logs */
+export async function fetchOrderLogs(orderId: string): Promise<LogEntry[]> {
+  // TODO(api): const res = await fetch(`/api/orders/${orderId}/logs`); return res.json();
+  void orderId; // mock returns one canned log set
+  return MOCK_LOG_ENTRIES;
+}
+
+/** GET /api/settings (spec §5.7) */
+export async function fetchDispatchSettings(): Promise<DispatchSettings> {
+  // TODO(api): const res = await fetch("/api/settings"); return res.json();
+  return MOCK_DISPATCH_SETTINGS;
+}
+
+/** PUT /api/settings (spec §5.7) */
+export async function saveDispatchSettings(settings: DispatchSettings): Promise<{ ok: true }> {
+  // TODO(api): await fetch("/api/settings", { method: "PUT", body: JSON.stringify(settings) });
+  void settings;
+  return { ok: true };
+}
+
+/**
+ * POST /api/auth/signin (spec §5.9) — MOCK-ONLY, no real auth/session (§9 Q10).
+ * Presentational stub: accepts any non-empty email + password, returns { ok }.
+ */
+export async function signIn(form: SignInForm): Promise<{ ok: boolean }> {
+  // TODO(api): const res = await fetch("/api/auth/signin", { method: "POST", body: JSON.stringify(form) }); return res.json();
+  return { ok: Boolean(form.email && form.password) };
+}
