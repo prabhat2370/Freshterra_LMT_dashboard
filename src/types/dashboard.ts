@@ -18,7 +18,10 @@ export type OrderStatus =
   | "RTO"
   | "RTO Complete"
   | "Out for Pickup"
-  | "Pickup Completed";
+  | "Pickup Completed"
+  | "In Store"
+  | "On Track"
+  | "At Risk";
 
 export type OrderTab      = "Packing" | "To Assign" | "In Progress" | "Done" | "All";
 export type RiderShiftTab = "In Store" | "Busy" | "Returning";
@@ -56,8 +59,10 @@ export interface RiderTabCounts {
 
 /** Item inside an order */
 export interface OrderItem {
-  name: string;
-  qty:  number;
+  name:   string;
+  qty:    number;
+  unit?:  string;   // "kg", "pcs", etc.
+  price?: number;   // per-item total price ₹
 }
 
 /** Single lifecycle event in an order's timeline */
@@ -78,11 +83,17 @@ export interface AssignedRider {
 export interface Order {
   id:               string;   // e.g. "#12456"
   customerName:     string;
+  customerPhone:    string;   // customer's contact number (Order details "Number:")
   orderTime:        string;   // display string "16 Jul, 09:03 PM"
+  merchant:         string;   // store/merchant name shown in the header meta ("Fresh Mart")
+  deliverySlot:     string;   // delivery slot shown in the header meta ("16 Jul, 09:30–10:00 PM")
   deliveryAddress:  string;   // truncated, for table row
   fullAddress:      string;   // full, for detail panel
   eta:              string;   // original_promise_eta display string
+  delayMinutes:     number;   // current delay vs promise (min); drives the monitoring banner copy
   orderValue:       number;   // ₹
+  totalWeight:      string;   // display string for order total weight ("10 kgs")
+  deliveryOtp:      string | null; // 4-digit delivery OTP, or null if not yet generated
   dispatchClass:    DispatchClass;
   monitoringStatus: MonitoringStatus;
   rider:            AssignedRider | null;
@@ -160,6 +171,8 @@ export interface RiderRow {
   lastPresentOn:  string;   // display "16 Jul 2026 · 09:03 PM"
   kycStatus:      KycStatus;
   currentStatus:  RiderPresenceStatus;
+  punchIn:        string;   // display "09:03 AM" or "-"
+  punchOut:       string;   // display "17:05 PM" or "-"
 }
 
 /** Filters for the Rider management table (→ URLSearchParams on /api/riders/roster) */
@@ -204,6 +217,18 @@ export interface RiderCurrentOrder {
   status:   OrderStatus;   // §5.5/§5.11 — Management orders table has a Status Badge column
 }
 
+/** A single row in the rider-detail Management "Attendance" sub-table (§5.5). */
+export interface RiderAttendanceRecord {
+  date:         string;   // "16 July, 6 PM"
+  checkIn:      string;   // "9:02 AM" or "—"
+  checkOut:     string;   // "6:05 PM" or "—"
+  hoursWorked:  string;   // "9h 3m" (excluding break) or "—"
+  breakTime:    string;   // "15m" or "—"
+  inactiveTime: string;   // "15m" or "—"
+  manualMark:   boolean;  // manually marked attendance? (rendered Yes/No)
+  reason:       string;   // manual-mark reason, or "N/A"
+}
+
 /** GET /api/riders/:id  →  RiderDetail (Port View profile) */
 export interface RiderDetail {
   id:               string;   // "R-1001"
@@ -240,6 +265,8 @@ export interface RiderDetail {
     status:      RiderPresenceStatus;
   };
   currentOrders:    RiderCurrentOrder[];
+  // Management "Attendance" sub-table rows (§5.5)
+  attendanceHistory: RiderAttendanceRecord[];
 }
 
 // ─── Settings (spec §5.7) — NEW ───────────────────────────────────────────────

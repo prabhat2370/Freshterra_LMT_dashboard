@@ -7,7 +7,6 @@
 // renders everything else; only this card needs client state.
 
 import * as React from "react";
-import { UserPlus, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
@@ -33,33 +32,29 @@ export function OrderActions({ orderId, riderName }: OrderActionsProps) {
   return (
     <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
       {/* VISUAL-QA (fix E): design shows an "Actions" heading on this card. */}
-      <h2 className="mb-4 text-base font-bold text-foreground">Actions</h2>
-      <div className="flex flex-col gap-3">
-        {/* §5.2: filled green Assign/Reassign trigger → §5.3 reassign drawer. */}
+      <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">Actions</h2>
+      <div className="flex flex-col gap-2">
+        {/* Reassign / Assign — filled, 40px, 6px radius */}
         <Button
           type="button"
-          className="w-full bg-brand-500 text-status-fg hover:bg-brand-400"
+          className="h-[40px] w-full rounded-[6px] bg-brand-500 px-4 py-3 text-[14px] font-semibold text-white hover:bg-brand-400"
           aria-label={assignedTo ? "Reassign order" : "Assign order"}
           onClick={() => setDrawerOpen(true)}
         >
-          <UserPlus className="h-4 w-4" aria-hidden="true" />
-          {assignedTo ? "Reassign Order" : "Assign Order"}
+          {assignedTo ? "Reassign Rider" : "Assign Rider"}
         </Button>
         {assignedTo && assignedTo !== riderName && (
-          // Mock confirmation line — replaced by a real refetch on integration.
           <p className="text-xs text-text-secondary" role="status">
             Reassigned to {assignedTo}
           </p>
         )}
 
-        {/* Download Invoice (§5.2 outline green).
-            gap-comment(OQ-5): download interaction not designed → no-op. */}
+        {/* Download Invoice — outline, 40px, 6px radius, 1.5px border */}
         <Button
           type="button"
           variant="outline"
-          className="w-full border-brand-500 text-brand-500 hover:bg-brand-50"
+          className="h-[40px] w-full rounded-[6px] border-[1.5px] border-brand-500 px-4 py-3 text-[14px] font-semibold text-brand-500 hover:bg-brand-50"
         >
-          <Download className="h-4 w-4" aria-hidden="true" />
           Download Invoice
         </Button>
       </div>

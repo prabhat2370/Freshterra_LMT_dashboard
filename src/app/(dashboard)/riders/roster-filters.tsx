@@ -41,7 +41,7 @@ export function FilterTextInput({
 }) {
   const Icon = icon === "calendar" ? Calendar : Search;
   return (
-    <div className="flex items-center gap-1.5 border-b border-text-grey pb-1">
+    <div className="flex w-full items-center gap-1.5 border-b border-text-grey pb-1">
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -72,7 +72,7 @@ export function FilterSelect({
   options: string[];
 }) {
   return (
-    <div className="flex items-center gap-1.5 border-b border-text-grey pb-1">
+    <div className="flex w-full items-center gap-1.5 border-b border-text-grey pb-1">
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}

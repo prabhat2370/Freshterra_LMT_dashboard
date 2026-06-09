@@ -47,12 +47,16 @@ type KycBadgeStatus = "Verified" | "Pending" | "Rejected";
 type LogBadgeStatus = "Order Assigned" | "Delayed";
 // (At Risk / Delivered / Delivery Attempted already covered above.)
 
+// Management table statuses (§5.5):
+type ManagementBadgeStatus = "In Store" | "On Track";
+
 export type BadgeStatus =
   | OrderBadgeStatus
   | MonitoringBadgeStatus
   | PresenceBadgeStatus
   | KycBadgeStatus
-  | LogBadgeStatus;
+  | LogBadgeStatus
+  | ManagementBadgeStatus;
 
 // ─── Style families ─────────────────────────────────────────────────────────
 // "solid"  = filled bg + white text (Express Hub / Logs status pills, §5.1/§5.8).
@@ -96,13 +100,17 @@ const STATUS_MAP: Record<BadgeStatus, StatusStyle> = {
   "Not Present": { kind: "solid", bg: "bg-status-breach" },
 
   // ── KYC (§5.4: "Verified" shown as green text, not a chip) ──
-  "Verified": { kind: "text", fg: "text-status-verified" },
+  "Verified": { kind: "text", fg: "text-[#039855]" },
   "Pending":  { kind: "text", fg: "text-status-atrisk" },
   "Rejected": { kind: "text", fg: "text-status-breach" },
 
   // ── Logs (§5.8) ──
   "Order Assigned": { kind: "solid", bg: "bg-status-assigned" },
   "Delayed":        { kind: "soft", bg: "bg-amber-50", fg: "text-status-atrisk" },
+
+  // ── Management table (§5.5) ──
+  "In Store":  { kind: "solid", bg: "bg-status-delivered" },
+  "On Track":  { kind: "solid", bg: "bg-status-delivered" },
 };
 
 export interface StatusBadgeProps {
@@ -156,7 +164,7 @@ export function StatusBadge({ status, label, emphasis, className }: StatusBadgeP
     // (the design shows the label without a status dot). Meaning is still carried
     // by the visible text label, not color alone, so a11y is preserved.
     return (
-      <span className={cn("inline-flex items-center text-sm font-bold", style.fg, className)}>
+      <span className={cn("inline-flex items-center text-[12px] font-bold leading-4 tracking-[0px]", style.fg, className)}>
         {text}
       </span>
     );

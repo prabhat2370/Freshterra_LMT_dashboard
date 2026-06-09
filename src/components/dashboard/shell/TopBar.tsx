@@ -94,21 +94,19 @@ export function TopBar({
       )}
     >
       {/* Left: (back) + title + badges */}
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-4">
         {isDetail && (backHref || onBack) && (
           backHref ? (
             <Link
               href={backHref}
               aria-label="Go back"
               className={cn(
-                // VISUAL-QA (OD-08): 36×36 back-button container, radius 4 (rounded-sm),
-                // 20×20 arrow.
                 "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm",
-                "text-text-secondary transition-colors hover:bg-grey-100",
+                "text-black transition-colors hover:bg-grey-100",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
               )}
             >
-              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              <ArrowLeft className="h-6 w-6" aria-hidden="true" />
             </Link>
           ) : (
             <button
@@ -116,14 +114,12 @@ export function TopBar({
               onClick={onBack}
               aria-label="Go back"
               className={cn(
-                // VISUAL-QA (OD-08): 36×36 back-button container, radius 4 (rounded-sm),
-                // 20×20 arrow.
                 "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm",
-                "text-text-secondary transition-colors hover:bg-grey-100",
+                "text-black transition-colors hover:bg-grey-100",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
               )}
             >
-              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              <ArrowLeft className="h-6 w-6" aria-hidden="true" />
             </button>
           )
         )}
@@ -131,18 +127,23 @@ export function TopBar({
         {/* VISUAL-QA (PV-02): leading slot (e.g. avatar) precedes the title. */}
         {leading && <div className="flex shrink-0 items-center">{leading}</div>}
 
-        <h1
-          className={cn(
-            "truncate font-semibold text-foreground",
-            // §4 typography: page title ~600/24px.
-            isDetail ? "text-xl" : "text-2xl",
-          )}
-        >
-          {title}
-        </h1>
-
-        {badges && (
-          <div className="flex shrink-0 items-center gap-2">{badges}</div>
+        {/* Detail variant: title stacked above badges (Figma: vertical, gap 16px) */}
+        {isDetail && badges ? (
+          <div className="flex min-w-0 flex-col gap-[6px]">
+            <h1 className="truncate text-2xl font-semibold leading-[100%] tracking-[0px] text-black">
+              {title}
+            </h1>
+            <div className="flex flex-wrap items-center gap-2">{badges}</div>
+          </div>
+        ) : (
+          <h1
+            className={cn(
+              "truncate font-semibold text-black",
+              "text-2xl",
+            )}
+          >
+            {title}
+          </h1>
         )}
       </div>
 

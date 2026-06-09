@@ -108,31 +108,25 @@ export function ReassignRiderDrawer({
     <SideDrawer
       open={open}
       onOpenChange={onOpenChange}
-      widthPx={DRAWER_WIDTH_PX.default}
-      // VISUAL-QA (fix F): title is "Assign Rider" INSIDE the drawer (the
-      // "Reassign" naming was dropped here; the Order-details trigger button label
-      // logic — "Assign Order" vs "Reassign Order" — stays as-is).
-      title="Assign Rider"
-      // VISUAL-QA (RD-04): design node 566:32950 has NO header subtitle line —
-      // the order-id second line is dropped. (contextLabel kept in the signature
-      // for callers but intentionally not rendered as a header sub-line.)
+      widthPx={719}
+      title="Reassign Rider"
+      headerClassName="px-5 pt-[30px] pb-[9px]"
+      footerClassName="px-5 py-6"
+      contentClassName="px-5 py-6"
       footer={
         <div className="flex items-center justify-end gap-3">
           {/* VISUAL-QA: Cancel = green outline. */}
           <Button
             type="button"
             variant="outline"
-            className="border-brand-500 text-brand-500 hover:bg-brand-50"
+            className="h-10 w-[163px] rounded-[6px] border-brand-500 px-4 font-bold text-brand-500 hover:bg-brand-50"
             onClick={() => onOpenChange(false)}
           >
             Cancel
           </Button>
-          {/* VISUAL-QA: confirm label "Assign" = solid brand-green, enabled once a
-              rider is chosen. */}
-          {/* VISUAL-QA (RD-10): Assign = h-40, Manrope Bold (700), text #fcfaf5. */}
           <Button
             type="button"
-            className="h-10 bg-brand-500 font-bold text-[#fcfaf5] hover:bg-brand-400"
+            className="h-10 w-[163px] rounded-[6px] bg-brand-500 px-4 font-bold text-[#fcfaf5] hover:bg-brand-400"
             onClick={handleConfirm}
             disabled={!selectedId || submitting}
           >
@@ -153,32 +147,38 @@ export function ReassignRiderDrawer({
           No eligible riders available.
         </p>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="reassign-rider-select" className="text-sm text-text-secondary">
-            Rider
-          </Label>
-          <Select
-            value={selectedId ?? undefined}
-            onValueChange={(value) => setSelectedId(value)}
-          >
-            {/* VISUAL-QA (RD-08 / RD-09): trigger height 36px; placeholder is
-                Manrope Bold 12px (#9ea2ae via the select's data-[placeholder] token). */}
-            <SelectTrigger
-              id="reassign-rider-select"
-              aria-label="Select a rider to assign"
-              className="h-9 text-xs data-[placeholder]:font-bold"
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-1">
+            <Label
+              htmlFor="reassign-rider-select"
+              className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black"
             >
-              {/* VISUAL-QA (RD-05): placeholder copy is "Select Rider". */}
-              <SelectValue placeholder="Select Rider" />
-            </SelectTrigger>
-            <SelectContent>
-              {riders.map((rider) => (
-                <SelectItem key={rider.id} value={rider.id}>
-                  {rider.name} · {rider.phone} · Idle {rider.idleSinceDisplay}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              Rider
+            </Label>
+            <Select
+              value={selectedId ?? undefined}
+              onValueChange={(value) => setSelectedId(value)}
+            >
+              <SelectTrigger
+                id="reassign-rider-select"
+                aria-label="Select a rider to assign"
+                className="h-9 w-full text-[12px] font-bold leading-[16px] text-black"
+              >
+                <SelectValue placeholder="Select Rider" />
+              </SelectTrigger>
+              <SelectContent nativeScroll viewportMaxHeight={173}>
+                {riders.map((rider) => (
+                  <SelectItem
+                    key={rider.id}
+                    value={rider.id}
+                    className="h-[33px] rounded-none px-2 text-[14px] text-black focus:bg-grey-100 data-[state=checked]:bg-grey-100 [&>span:first-child]:hidden"
+                  >
+                    {rider.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       )}
     </SideDrawer>
