@@ -83,7 +83,7 @@
   --color-status-ontime:      hsl(var(--status-delivered));   /* On Time / Active = green */
   --color-status-atrisk:      hsl(var(--amber-500));          /* At Risk / Inactive = amber */
   --color-status-breach:      hsl(var(--status-rto));         /* Breach / Not Present = red */
-  --color-status-verified:    hsl(var(--brand-500));          /* KYC Verified = brand green */
+  --color-status-verified:    #039855;                        /* KYC Verified = icon/success green (Figma spec) */
 
   /* Radii observed in design: 4 / 6 / 8 / 12px. --radius is 8px; sm/md derive
      to 4/6 already. Add explicit chip(8) + panel(12) so new primitives don't
@@ -208,5 +208,32 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* Radix Select hides the native scrollbar on its viewport via runtime-injected,
+   UNLAYERED rules — both the standard `scrollbar-width: none` AND the legacy
+   `[data-radix-select-viewport]::-webkit-scrollbar { display: none }` — because it
+   normally scrolls with chevron buttons. SelectContent's `nativeScroll` mode drops
+   those buttons and uses the native scrollbar, so re-enable + style it here.
+
+   These rules are intentionally unlayered with a higher-specificity selector
+   ([data-native-scroll] adds a second attribute) so they beat Radix's injected
+   rules. The standard `scrollbar-width`/`scrollbar-color` properties are what modern
+   Chrome honors (and what overrides Radix's `scrollbar-width: none`); the
+   `::-webkit-scrollbar` block is a fallback for engines that ignore the standard. */
+[data-radix-select-viewport][data-native-scroll] {
+  scrollbar-width: thin;
+  scrollbar-color: #18532f transparent;
+}
+[data-radix-select-viewport][data-native-scroll]::-webkit-scrollbar {
+  display: block;
+  width: 5px;
+}
+[data-radix-select-viewport][data-native-scroll]::-webkit-scrollbar-thumb {
+  background-color: #18532f;
+  border-radius: 9999px;
+}
+[data-radix-select-viewport][data-native-scroll]::-webkit-scrollbar-track {
+  background-color: transparent;
 }
 

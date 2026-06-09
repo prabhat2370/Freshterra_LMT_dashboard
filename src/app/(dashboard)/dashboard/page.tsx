@@ -521,7 +521,7 @@ export default function DashboardPage() {
                             <div className="flex w-[133px] shrink-0 items-center px-4">
                               <div>
                                 <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
-                                <p className="text-xs leading-4 text-text-secondary">{rider.phone}</p>
+                                <p className="text-xs font-normal leading-[140%] text-black">{rider.phone}</p>
                               </div>
                             </div>
                             <div className="flex w-[57px] shrink-0 items-center justify-center px-2">
@@ -541,7 +541,7 @@ export default function DashboardPage() {
                       <span className="text-sm font-bold leading-[21px] text-foreground">Rider</span>
                     </div>
                     <div className="shrink-0 px-4 pb-3">
-                      <div className="flex w-[160px] items-center gap-[3px] border-b border-text-grey pb-[3px]">
+                      <div className="flex w-full items-center gap-[3px] border-b border-text-grey pb-[3px]">
                         <input
                           placeholder="Search Rider"
                           className="w-full bg-transparent text-xs font-normal leading-[140%] text-text-secondary placeholder:text-text-grey focus:outline-none"
@@ -554,7 +554,7 @@ export default function DashboardPage() {
                         <div key={rider.id} className="flex h-[42px] items-center px-4 py-[4px]">
                           <div>
                             <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
-                            <p className="text-xs leading-4 text-text-secondary">{rider.phone}</p>
+                            <p className="text-xs font-normal leading-[140%] text-black">{rider.phone}</p>
                           </div>
                         </div>
                       ))}

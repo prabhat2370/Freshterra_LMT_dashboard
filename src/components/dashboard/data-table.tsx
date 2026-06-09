@@ -104,6 +104,28 @@ export interface DataTableProps<T> {
 
   /** Extra classes on the scroll container. */
   className?: string;
+  /**
+   * When true, DataTable sizes to its content height instead of filling its
+   * container. Use on full-page tables (Riders roster) to avoid an empty gap
+   * between the last row and pagination. The parent is responsible for overflow.
+   */
+  shrinkToFit?: boolean;
+  /**
+   * When true, hides the custom horizontal scrollbar track. Use on embedded
+   * sub-tables that never overflow horizontally (e.g. rider-detail orders).
+   */
+  hideScrollbar?: boolean;
+  /**
+   * Fixed body-row height in px. Defaults to 42. Set to keep rows uniform when a
+   * cell can wrap to multiple lines (e.g. the attendance "Reason" column).
+   */
+  rowHeightPx?: number;
+  /**
+   * Fixed column-header row height in px. When set, header cells use this height
+   * with tight vertical padding (keeps a multi-line header — e.g. "Hours Worked
+   * (Excluding Break)" — from stretching the header row). Default: auto (py-3).
+   */
+  headerHeightPx?: number;
 }
 
 /**
@@ -125,6 +147,10 @@ export function DataTable<T>({
   ariaLabel,
   caption,
   className,
+  shrinkToFit = false,
+  hideScrollbar = false,
+  rowHeightPx,
+  headerHeightPx,
 }: DataTableProps<T>) {
   const [sort, setSort] = React.useState<{ id: string; dir: SortDir } | null>(null);
 
@@ -196,14 +222,15 @@ export function DataTable<T>({
   const colCount = columns.length;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Outer wrapper: applies border/radius from className + clips the native scrollbar
-          The inner scroll div extends 20px below this wrapper; overflow-hidden hides that zone. */}
-      <div className={cn("relative min-h-0 flex-1 overflow-hidden", className)}>
+    <div className={shrinkToFit ? "flex flex-col" : "flex min-h-0 flex-1 flex-col"}>
+      <div className={cn(shrinkToFit ? "overflow-hidden" : "relative min-h-0 flex-1 overflow-hidden", className)}>
         <div
           ref={scrollRef}
-          className="absolute inset-x-0 top-0 overflow-x-auto overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          style={{ bottom: "-20px" }}
+          className={shrinkToFit
+            ? "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            : "absolute inset-x-0 top-0 overflow-x-auto overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          }
+          style={shrinkToFit ? undefined : { bottom: "-20px" }}
         >
         <table
           className="w-full table-fixed border-separate border-spacing-0 caption-bottom text-sm"
@@ -226,9 +253,13 @@ export function DataTable<T>({
                   <TableHead
                     key={col.id}
                     scope="col"
-                    style={col.width ? { width: col.width, minWidth: col.width } : undefined}
+                    style={{
+                      ...(col.width ? { width: col.width, minWidth: col.width } : {}),
+                      ...(headerHeightPx ? { height: `${headerHeightPx}px` } : {}),
+                    }}
                     className={cn(
-                      "h-auto px-4 py-3 align-middle text-sm font-bold leading-[150%] text-foreground",
+                      "h-auto px-4 align-middle text-sm font-bold leading-[150%] text-foreground",
+                      headerHeightPx ? "py-0" : "py-3",
                       ALIGN_CLASS[align],
                     )}
                     aria-sort={
@@ -268,7 +299,7 @@ export function DataTable<T>({
             {filterRow ? (
               <TableRow className="hover:bg-transparent">
                 {columns.map((col, i) => (
-                  <TableCell key={col.id} className="border-b border-grey-200 px-4 pb-3 pt-2.5 align-middle">
+                  <TableCell key={col.id} className="border-b border-grey-200 pl-4 pr-[42px] pb-3 pt-2.5 align-middle">
                     {filterRow[i] ?? null}
                   </TableCell>
                 ))}
@@ -325,7 +356,10 @@ export function DataTable<T>({
                       return (
                         <TableCell
                           key={col.id}
-                          style={col.width ? { width: col.width } : undefined}
+                          style={{
+                            ...(col.width ? { width: col.width } : {}),
+                            ...(rowHeightPx ? { height: `${rowHeightPx}px` } : {}),
+                          }}
                           className={cn(
                             "h-[42px] border-b border-grey-200 px-4 py-0 align-middle text-[13px] text-text-secondary",
                             ALIGN_CLASS[align],
@@ -344,14 +378,17 @@ export function DataTable<T>({
         </div>{/* end inner scroll div */}
       </div>{/* end outer clip wrapper */}
 
-      {/* Custom scrollbar — track 7px / thumb 5px, min-width 214px (Figma spec) */}
-      <div className="relative h-[7px] w-full shrink-0 rounded-[3px] bg-brand-50">
-        <div
-          onMouseDown={onThumbMouseDown}
-          className="absolute top-[1px] h-[5px] cursor-grab rounded-[3px] bg-brand-800 active:cursor-grabbing"
-          style={{ width: thumb.w, left: thumb.x }}
-        />
-      </div>
+      {/* Custom scrollbar — track 7px / thumb 5px, min-width 214px (Figma spec).
+          Hidden on embedded sub-tables that never overflow (hideScrollbar). */}
+      {hideScrollbar ? null : (
+        <div className="relative h-[7px] w-full shrink-0 rounded-[3px] bg-brand-50">
+          <div
+            onMouseDown={onThumbMouseDown}
+            className="absolute top-[1px] h-[5px] cursor-grab rounded-[3px] bg-brand-800 active:cursor-grabbing"
+            style={{ width: thumb.w, left: thumb.x }}
+          />
+        </div>
+      )}
 
       {/* Pagination footer slot (§5.1/§5.4) */}
       {pagination ? <div className="shrink-0">{pagination}</div> : null}

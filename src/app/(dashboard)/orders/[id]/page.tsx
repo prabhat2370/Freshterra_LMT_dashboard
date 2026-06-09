@@ -20,7 +20,7 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowRight } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle, RefreshCw } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -51,14 +51,8 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
   const order = await fetchOrderById(id);
   if (!order) notFound();
 
-  // §5.2 TopBar meta: "Fresh Mart · Slot: 2:30-3:30 PM". Slot/merchant are not in
-  // the canonical Order type (§6) → GAP (OQ-9 taxonomy / data shape). We derive a
-  // best-effort slot line from the order time; the "Fresh Mart" merchant is a
-  // fixed design string (no field in the type).
-  // gap-comment(OQ): merchant + delivery slot fields absent from Order — confirm
-  // data source with Architect; rendered from a static label + orderTime for now.
-  const merchant = "Fresh Mart";
-
+  // §5.2 TopBar meta: "{merchant} · Slot: {deliverySlot}". Both now come from the
+  // Order record (backend-driven) — see types/dashboard.ts.
   const totalQty = order.items.reduce((sum, item) => sum + item.qty, 0);
 
   return (
@@ -75,48 +69,105 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                 Delivery blue). Both text-visible (a11y, CONSTRAINTS). */}
             <StatusBadge status={order.monitoringStatus} />
             <StatusBadge status={order.status} />
-            <span className="ml-1 truncate text-sm text-text-secondary">
-              {merchant} · Slot: {order.orderTime}
+            <span className="flex items-center">
+              <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-text-grey">{order.merchant}</span>
+              <span className="px-2 font-[family-name:var(--font-roboto)] text-[12px] font-normal leading-[16px] tracking-[0px] text-[#5C8A94]">•</span>
+              <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-text-grey">Slot: {order.deliverySlot}</span>
             </span>
           </>
         }
       />
 
       {/* Scrollable body region (the layout's main column is overflow-hidden). */}
-      <main className="min-h-0 flex-1 overflow-auto bg-grey-100 p-6">
+      <main className="min-h-0 flex-1 overflow-auto bg-grey-100 px-6 pt-4 pb-6">
         {/* Two-column body (§5.2). Single-column stack below the design's 1440px
             desktop target (OQ-8 responsive undesigned → graceful stack). */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_360px]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[931px_1fr]">
         {/* ── LEFT COLUMN ─────────────────────────────────────────────────── */}
         <div className="flex flex-col gap-4">
-          {/* Customer Details (§5.2: Name / Number / Location grid).
-              Number is not on the canonical Order type (§6) → GAP, omitted; we
-              render Name + Location from available fields. */}
-          <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
-            <h2 className="mb-4 text-base font-bold text-foreground">
+          {/* Customer Details (§5.2: Name / Number / Location — 3 cols, 289.22px each, 16px gap). */}
+          <Card className="h-[113px] rounded-[length:var(--radius-panel)] p-4 pb-8 shadow-none">
+            <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">
               Customer Details
             </h2>
-            <InfoGrid
-              fields={[
-                { label: "Name", value: order.customerName },
-                // gap-comment(OQ): customer "Number" absent from Order type (§6).
-                { label: "Location", value: order.fullAddress },
-              ]}
-            />
+            <dl className="flex gap-4">
+              {[
+                { label: "Name:", value: order.customerName },
+                { label: "Number:", value: order.customerPhone },
+                {
+                  label: "Location:",
+                  value: order.fullAddress,
+                  // §5.2: Location is a clickable link → Google Maps (new tab),
+                  // searching the full delivery address.
+                  href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.fullAddress)}`,
+                },
+              ].map(({ label, value, href }) => (
+                <div key={label} className="min-w-0 shrink-0" style={{ width: "289.22px" }}>
+                  <dt className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">{label}</dt>
+                  <dd className="mt-1 break-words text-[12px] font-bold leading-[16px] tracking-[0%] text-black">
+                    {href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#1658D9] underline underline-offset-2 hover:text-[#0D3D9A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                      >
+                        {value}
+                      </a>
+                    ) : (
+                      value
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </Card>
 
-          {/* Assigned Rider (§5.2: Name / Number). Null → Unassigned (§5.1 copy). */}
+          {/* Assigned Rider (§5.2: Name / Number / Generate OTP — 3 cols 226.89px each). */}
           <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
-            <h2 className="mb-4 text-base font-bold text-foreground">
+            <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">
               Assigned Rider
             </h2>
             {order.rider ? (
-              <InfoGrid
-                fields={[
-                  { label: "Name", value: order.rider.name },
-                  { label: "Number", value: order.rider.phone },
-                ]}
-              />
+              <div className="flex gap-4">
+                {/* Name */}
+                <div className="flex shrink-0 flex-col gap-1" style={{ width: "226.89px" }}>
+                  <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">Name:</span>
+                  <span className="text-[12px] font-bold leading-[16px] tracking-[0%] text-black">{order.rider.name}</span>
+                </div>
+                {/* Number */}
+                <div className="flex shrink-0 flex-col gap-1" style={{ width: "226.89px" }}>
+                  <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">Number:</span>
+                  <span className="text-[12px] font-bold leading-[16px] tracking-[0%] text-black">{order.rider.phone}</span>
+                </div>
+                {/* Generate OTP */}
+                <div className="flex shrink-0 flex-col gap-1" style={{ width: "226.89px" }}>
+                  <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">Generate OTP:</span>
+                  <div className="flex items-end gap-3">
+                    {/* 4 OTP digit boxes: 21×28px, bottom border only. Digits come
+                        from order.deliveryOtp (backend-driven; null = not yet generated). */}
+                    <div className="flex gap-3">
+                      {[0, 1, 2, 3].map((i) => (
+                        <input
+                          key={i}
+                          type="text"
+                          maxLength={1}
+                          readOnly
+                          defaultValue={order.deliveryOtp?.[i] ?? ""}
+                          className="h-[28px] w-[21px] border-0 border-b border-grey-200 bg-transparent p-2 text-center text-[12px] font-bold text-black focus:outline-none"
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="inline-flex h-6 w-[120px] shrink-0 items-center justify-center gap-1.5 rounded-[6px] border-[1.5px] border-brand-500 bg-brand-500 px-2 py-[6px] text-[12px] font-semibold leading-[100%] text-white hover:bg-brand-400"
+                    >
+                      <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      Generate
+                    </button>
+                  </div>
+                </div>
+              </div>
             ) : (
               <p className="text-sm text-text-secondary">Unassigned</p>
             )}
@@ -130,34 +181,49 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
               gap-commented). Footer shows Total Qty + Total Amount (orderValue);
               Total Weight has no field → omitted. */}
           <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
-            <h2 className="mb-4 text-base font-bold text-foreground">
+            <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">
               Order Items ({order.items.length})
             </h2>
-            <ul className="divide-y divide-grey-200" role="list">
+            <ul role="list">
               {order.items.map((item, i) => (
                 <li
                   key={`${item.name}-${i}`}
-                  className="flex items-center justify-between py-3"
+                  className="flex h-[53px] items-center justify-between border-b border-grey-200 last:border-b-0"
                 >
-                  {/* gap-comment(§6/OQ): no item thumbnail or price in data. */}
-                  <span className="min-w-0 truncate text-sm font-medium text-foreground">
-                    {item.name}
-                  </span>
-                  <span className="shrink-0 text-sm text-text-secondary">
-                    Qty {item.qty}
-                  </span>
+                  {/* Left: thumbnail placeholder + name + qty */}
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 shrink-0 rounded-md bg-grey-100" aria-hidden="true" />
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[14px] font-medium leading-[16px] tracking-[0px] text-black">{item.name}</span>
+                      <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
+                        Qty: {item.qty}{item.unit ? ` ${item.unit}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                  {/* Right: price */}
+                  {item.price != null && (
+                    <span className="shrink-0 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">
+                      ₹{item.price}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
             {/* Totals footer */}
-            <div className="mt-4 flex items-center justify-between border-t border-grey-200 pt-4 text-sm">
-              {/* gap-comment(§6): Total Weight has no backing field → omitted. */}
-              <span className="text-text-secondary">Total Qty</span>
-              <span className="font-bold text-foreground">{totalQty}</span>
+            <div className="mt-3 flex flex-col gap-1 border-t border-grey-200 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-normal text-text-grey">Total Weight</span>
+                <span className="text-[12px] font-normal text-text-grey">{order.totalWeight}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-normal text-text-grey">Total Qty</span>
+                <span className="text-[12px] font-normal text-text-grey">{totalQty} items</span>
+              </div>
             </div>
-            <div className="mt-2 flex items-center justify-between text-sm">
-              <span className="text-text-secondary">Total Amount</span>
-              <span className="font-bold text-foreground">
+            {/* Total Amount row — top border, 16.5px top / 4.5px bottom */}
+            <div className="flex items-center justify-between border-t border-grey-200 pb-[4.5px] pt-[16.5px]">
+              <span className="text-[14px] font-bold leading-[20px] tracking-[0px] text-black">Total Amount</span>
+              <span className="text-[14px] font-bold leading-[20px] tracking-[0px] text-black">
                 ₹{order.orderValue.toLocaleString("en-IN")}
               </span>
             </div>
@@ -166,37 +232,56 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
 
         {/* ── RIGHT COLUMN ────────────────────────────────────────────────── */}
         <div className="flex flex-col gap-4">
-          {/* DelayBanner (§5.2, amber). Shown only when monitoring is not "On
-              Time" (delay-banner shown/hidden is a §5.2 state).
-              GAP: exact "+18 min" delay magnitude / "Expected delivery 3:03 PM"
-              are not computable from the canonical Order type (§6 has only `eta`
-              display string, no current-delay field) → we surface `eta` and a
-              generic delay line, gap-commented. */}
-          {order.monitoringStatus !== "On Time" && (
+          {/* Monitoring banner (§5.2). Copy/magnitude is fully backend-driven:
+              order.delayMinutes drives the "+N min" figures and order.eta the
+              expected-delivery time. Colour/state switches on monitoringStatus. */}
+          {order.monitoringStatus === "On Time" ? (
+            /* ── On Track: green, border-l-4 #107C10 ── */
             <div
               role="status"
-              // VISUAL-QA (OD-03 / OD-11): white bg, full 1px border + 4px left
-              // accent in honey #e39b08, headline text honey (was amber-50 tint /
-              // amber-200 border / 1px / dark headline).
-              className="flex gap-3 rounded-[length:var(--radius-panel)] border border-honey border-l-4 bg-background p-4"
+              className="flex h-[74px] w-[371.34px] flex-col justify-center gap-1 overflow-hidden rounded-[length:var(--radius-panel)] border border-l-4 border-[#107C10] bg-background p-4"
             >
-              <AlertTriangle
-                className="h-5 w-5 shrink-0 text-honey"
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-honey">
-                  {/* gap-comment(§6): delay minutes not in data; copy generalized
-                      from the §5.2 design string "Order is +18 min behind schedule". */}
-                  Order is behind schedule
-                </p>
-                <p className="mt-1 text-xs text-text-secondary">
-                  Expected delivery {order.eta} ·{" "}
-                  {order.monitoringStatus === "Breach"
-                    ? "SLA breached"
-                    : "at risk of delay"}
+              <div className="flex items-center gap-3">
+                <CheckCircle className="h-5 w-5 shrink-0 text-[#107C10]" aria-hidden="true" />
+                <p className="truncate text-[14px] font-medium leading-[16px] tracking-[0px] text-[#107C10]">
+                  Order is on track
                 </p>
               </div>
+              <p className="truncate text-[12px] font-normal leading-[140%] tracking-[0px] text-text-grey">
+                Expected delivery: {order.eta} · Current delay: +{order.delayMinutes} min
+              </p>
+            </div>
+          ) : order.monitoringStatus === "At Risk" ? (
+            /* ── At Risk: amber, border-l-4 #E39B08 ── */
+            <div
+              role="status"
+              className="flex h-[74px] w-[371.34px] flex-col justify-center gap-1 overflow-hidden rounded-[length:var(--radius-panel)] border border-l-4 border-honey bg-background p-4"
+            >
+              <div className="flex items-center gap-3">
+                <AlertCircle className="h-5 w-5 shrink-0 text-honey" aria-hidden="true" />
+                <p className="truncate text-[14px] font-medium leading-[16px] tracking-[0px] text-honey">
+                  Order is +{order.delayMinutes} min behind schedule
+                </p>
+              </div>
+              <p className="truncate text-[12px] font-normal leading-[140%] tracking-[0px] text-text-grey">
+                Expected delivery: {order.eta} · Current delay: +{order.delayMinutes} min
+              </p>
+            </div>
+          ) : (
+            /* ── Breach: red, border-l-4 #C50F1F ── */
+            <div
+              role="status"
+              className="flex h-[74px] w-[371.34px] flex-col justify-center gap-1 overflow-hidden rounded-[length:var(--radius-panel)] border border-l-4 border-[#C50F1F] bg-background p-4"
+            >
+              <div className="flex items-center gap-3">
+                <AlertCircle className="h-5 w-5 shrink-0 text-[#C50F1F]" aria-hidden="true" />
+                <p className="truncate text-[14px] font-medium leading-[16px] tracking-[0px] text-[#C50F1F]">
+                  BREACHED - Customer promise missed
+                </p>
+              </div>
+              <p className="truncate text-[12px] font-normal leading-[140%] tracking-[0px] text-text-grey">
+                +{order.delayMinutes} min late (breached)
+              </p>
             </div>
           )}
 
@@ -211,23 +296,22 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
           {/* Order Timeline (§5.2: vertical dots, filled = done, last hollow =
               future). Rendered as an ORDERED LIST (a11y / CONSTRAINTS). */}
           <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold text-foreground">
-                Order Timeline
-              </h2>
-              {/* "Detail Log →" link (§5.2 → navigates to Logs screen #4,
-                  §5.10 route /orders/[id]/logs). Id is ENCODED (house rule —
-                  order ids contain '#'). Visual identical to the prior no-op
-                  span. */}
-              <Link
-                href={`/orders/${encodeURIComponent(order.id)}/logs`}
-                className="inline-flex items-center gap-1 text-sm font-medium text-brand-500"
-              >
-                Detail Log
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </div>
+            <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">
+              Order Timeline
+            </h2>
             <OrderTimeline order={order} />
+            <div className="mt-4">
+              <Button
+                asChild
+                variant="outline"
+                className="h-10 w-full rounded-[6px] border-brand-500 px-4 font-bold text-brand-500 hover:bg-brand-50"
+              >
+                <Link href={`/orders/${encodeURIComponent(order.id)}/logs`}>
+                  Detail Log
+                  <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
           </Card>
           </div>
         </div>
@@ -248,8 +332,8 @@ function InfoGrid({
     <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
       {fields.map(({ label, value }) => (
         <div key={label} className="min-w-0">
-          <dt className="text-xs font-normal text-text-grey">{label}</dt>
-          <dd className="mt-1 break-words text-sm font-bold text-foreground">
+          <dt className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">{label}</dt>
+          <dd className="mt-1 break-words text-[12px] font-bold leading-[16px] tracking-[0%] text-black">
             {value}
           </dd>
         </div>
@@ -269,20 +353,13 @@ function OrderTimeline({ order }: { order: Order }) {
       {order.timeline.map((evt, i) => {
         const isLast = i === order.timeline.length - 1;
         return (
-          <li key={`${evt.event}-${i}`} className="flex gap-3 pb-5 last:pb-0">
-            {/* Rail: filled dot + connector */}
-            <div className="flex flex-col items-center">
-              <span
-                className="mt-0.5 size-3 shrink-0 rounded-full bg-brand-500"
-                aria-hidden="true"
-              />
-              {!isLast && (
-                <span
-                  className="mt-1 w-px flex-1 bg-grey-200"
-                  aria-hidden="true"
-                />
-              )}
-            </div>
+          <li key={`${evt.event}-${i}`} className="flex gap-3 pb-4 last:pb-0">
+            {/* Dot */}
+            <span
+              className="mt-1 h-3 w-3 shrink-0 rounded-full"
+              style={{ backgroundColor: "#107C10" }}
+              aria-hidden="true"
+            />
             <div className="min-w-0 -mt-0.5">
               <p className="text-sm font-medium text-foreground">{evt.event}</p>
               <p className="text-xs text-text-grey">{evt.time}</p>
@@ -294,12 +371,10 @@ function OrderTimeline({ order }: { order: Order }) {
       {/* Trailing future step (§5.2 "Expected Delivery [hollow]"). Uses the
           order's eta display string. Hollow dot = not yet reached. */}
       <li className="flex gap-3">
-        <div className="flex flex-col items-center">
-          <span
-            className="mt-0.5 size-3 shrink-0 rounded-full border-2 border-grey-200 bg-background"
-            aria-hidden="true"
-          />
-        </div>
+        <span
+          className="mt-1 h-3 w-3 shrink-0 rounded-full border-2 border-grey-200 bg-background"
+          aria-hidden="true"
+        />
         <div className="min-w-0 -mt-0.5">
           <p className="text-sm font-medium text-text-secondary">
             Expected Delivery

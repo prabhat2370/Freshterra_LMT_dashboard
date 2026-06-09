@@ -124,13 +124,13 @@ export function RidersClient() {
     {
       id: "rider",
       header: "Rider",
-      width: "180px",
+      width: "218.4px",
       cell: (r) => (
         // PROPOSED href (gap: rider-detail route not in pilot — not created).
         <a
           href={riderDetailHref(r.id)}
           onClick={(e) => e.stopPropagation()}
-          className="text-sm font-medium text-status-pickup hover:underline"
+          className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] hover:underline"
         >
           {r.name}
         </a>
@@ -139,74 +139,44 @@ export function RidersClient() {
     {
       id: "phone",
       header: "Phone Number",
-      width: "160px",
-      cell: (r) => <span className="whitespace-nowrap">{r.phone}</span>,
+      width: "218.4px",
+      cell: (r) => <span className="whitespace-nowrap text-xs font-normal leading-[140%] text-black">{r.phone}</span>,
     },
     {
       id: "warehouse",
       header: "Warehouse",
-      width: "160px",
-      cell: (r) => r.warehouse,
+      width: "218.4px",
+      cell: (r) => <span className="text-xs font-normal leading-[140%] text-black">{r.warehouse}</span>,
     },
     {
       id: "lastPresentOn",
       header: "Last Present On Date",
-      width: "200px",
-      cell: (r) => <span className="whitespace-nowrap">{r.lastPresentOn}</span>,
+      width: "218.4px",
+      cell: (r) => <span className="whitespace-nowrap text-xs font-normal leading-[140%] text-black">{r.lastPresentOn}</span>,
     },
     {
       id: "kyc",
       header: "Overall KYC Status",
-      width: "160px",
+      width: "193px",
       cell: (r) => <StatusBadge status={r.kycStatus} />,
     },
     {
       id: "status",
       header: "Current Status",
-      width: "150px",
-      cell: (r) => <StatusBadge status={r.currentStatus} />,
+      width: "218.4px",
+      cell: (r) => <StatusBadge status={r.currentStatus} className="w-[108px]" />,
     },
     {
-      id: "actions",
-      header: <span className="sr-only">Actions</span>,
-      width: "56px",
-      align: "right",
-      // Screen-local drawer entry points (not in §5.4 design — gap above).
-      cell: (r) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              aria-label={`Actions for ${r.name}`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <MoreVertical className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                setActiveRider(r);
-                setReassignOpen(true);
-              }}
-            >
-              Reassign rider
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                setActiveRider(r);
-                setAttendanceOpen(true);
-              }}
-            >
-              Update attendance
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ),
+      id: "punchIn",
+      header: "Punch In",
+      width: "193px",
+      cell: (r) => <span className="text-[13px] text-text-secondary">{r.punchIn}</span>,
+    },
+    {
+      id: "punchOut",
+      header: "Punch Out",
+      width: "193px",
+      cell: (r) => <span className="text-[13px] text-text-secondary">{r.punchOut}</span>,
     },
   ];
 
@@ -259,7 +229,8 @@ export function RidersClient() {
       ariaLabel="Filter by current status"
       options={STATUS_OPTIONS}
     />,
-    null, // actions column — no filter
+    null, // punchIn — no filter
+    null, // punchOut — no filter
   ];
 
   return (
@@ -275,7 +246,7 @@ export function RidersClient() {
         }}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-6 pb-6 pt-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4 pt-4">
         {/* KPI strip (§5.4) */}
         <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {kpis.map((k) => (
@@ -285,11 +256,11 @@ export function RidersClient() {
 
         {/* Roster card: header (Download) + table.
             VISUAL-QA (RM-04): card radius 12 (rounded-xl / --radius-panel; was 8). */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
+        <div className="flex flex-col rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
           {/* VISUAL-QA (RM-05): the "Riders" card title is NOT in the design (the
               table starts at the column headers) — removed. The Download action
               stays, right-aligned. */}
-          <div className="flex shrink-0 items-center justify-end px-4 py-3">
+          <div className="flex shrink-0 items-center justify-end px-4 py-4">
             {/* §5.4 top-right Download icon btn. (gap: export action not wired —
                 OQ-5; no export behavior designed.) */}
             <Button
@@ -302,7 +273,7 @@ export function RidersClient() {
             </Button>
           </div>
 
-          <div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-grey-200">
+          <div className="mx-4 flex flex-col overflow-hidden rounded-md border border-grey-200">
             <DataTable<RiderRow>
               columns={columns}
               rows={rows}
@@ -312,19 +283,17 @@ export function RidersClient() {
               loading={loading}
               emptySlot="No riders found."
               ariaLabel="Rider roster"
+              shrinkToFit
             />
           </div>
 
-          {/* Pagination outside the bordered table, at the bottom of the card */}
-          <div className="shrink-0">
-            <RosterPagination
-              page={filters.page}
-              pageSize={filters.pageSize}
-              totalCount={totalCount}
-              onPageChange={(p) => setFilter("page", p)}
-              onPageSizeChange={(s) => setFilter("pageSize", s)}
-            />
-          </div>
+          <RosterPagination
+            page={filters.page}
+            pageSize={filters.pageSize}
+            totalCount={totalCount}
+            onPageChange={(p) => setFilter("page", p)}
+            onPageSizeChange={(s) => setFilter("pageSize", s)}
+          />
         </div>
       </div>
 

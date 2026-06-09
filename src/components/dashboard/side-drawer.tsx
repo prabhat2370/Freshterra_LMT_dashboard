@@ -65,6 +65,12 @@ export interface SideDrawerProps {
   widthPx?: number;
 
   className?: string;
+  /** Override the header padding/layout (defaults to px-6 py-4). */
+  headerClassName?: string;
+  /** Override the footer padding/layout (defaults to px-6 py-4). */
+  footerClassName?: string;
+  /** Override the content slot padding/layout (defaults to px-6 py-4). */
+  contentClassName?: string;
 }
 
 /**
@@ -81,6 +87,9 @@ export function SideDrawer({
   footer,
   widthPx = DRAWER_WIDTH_PX.default,
   className,
+  headerClassName,
+  footerClassName,
+  contentClassName,
 }: SideDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -99,7 +108,12 @@ export function SideDrawer({
       >
         {/* Header — title + optional description. The close X is provided by
             SheetContent (top-right). */}
-        <SheetHeader className="shrink-0 space-y-1 border-b border-grey-200 px-6 py-4 text-left">
+        <SheetHeader
+          className={cn(
+            "shrink-0 space-y-1 border-b border-grey-200 px-6 py-4 text-left",
+            headerClassName,
+          )}
+        >
           {/* VISUAL-QA (RD-01 / AD-02 / AD-09): drawer title is Manrope SemiBold
               (600) 24px in pure black — overrides shadcn SheetTitle's default
               text-lg/16 font-semibold which was inheriting too small + off-black. */}
@@ -114,14 +128,26 @@ export function SideDrawer({
         </SheetHeader>
 
         {/* Content slot — scrolls. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
+        <div
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto px-6 py-4",
+            contentClassName,
+          )}
+        >
+          {children}
+        </div>
 
         {/* Sticky footer action slot.
             VISUAL-QA (RD-07 / AD-06): footer carries a design drop-shadow
             8px 0 4px rgba(0,0,0,0.16) as a separator (provenance: Figma
             footerButtons.dropShadow). Expressed as an arbitrary shadow value. */}
         {footer ? (
-          <div className="shrink-0 border-t border-grey-200 px-6 py-4 shadow-[8px_0_4px_rgba(0,0,0,0.16)]">
+          <div
+            className={cn(
+              "shrink-0 border-t border-grey-200 px-6 py-4 shadow-[8px_0_4px_rgba(0,0,0,0.16)]",
+              footerClassName,
+            )}
+          >
             {footer}
           </div>
         ) : null}

@@ -70,7 +70,7 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
         leading={
           // VISUAL-QA (PV-01): avatar fill is SOLID honey #e39b08 with WHITE "RK"
           // text (was inverted: pale amber-50 tint with honey text).
-          <Avatar className="h-9 w-9 bg-honey">
+          <Avatar className="h-12 w-12 bg-honey">
             <AvatarFallback className="bg-honey text-sm font-bold text-white">
               {rider.initials}
             </AvatarFallback>
@@ -79,14 +79,14 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
         badges={
           <>
             <StatusBadge status={rider.status} />
-            <span className="ml-1 inline-flex items-center gap-1.5 truncate text-sm text-text-secondary">
+            <span className="ml-1 inline-flex items-center gap-2 truncate text-xs font-normal leading-[140%] text-text-grey">
               {rider.id}
-              <span aria-hidden>·</span>
+              <span aria-hidden className="font-[family-name:var(--font-roboto)] text-xs font-normal leading-4 text-[#5C8A94]">·</span>
               <Star
-                className="h-3.5 w-3.5 fill-amber-500 text-amber-500"
+                className="h-[13px] w-[13px] fill-[#D8D8D8] text-[#D8D8D8]"
                 aria-hidden="true"
               />
-              {rider.rating.toFixed(1)}
+              <span className="text-black">{rider.rating.toFixed(1)}</span>
             </span>
           </>
         }

@@ -20,7 +20,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useRouter } from "next/navigation";
-import { Clock, User } from "lucide-react";
+import { Clock, CircleUser } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -43,7 +43,7 @@ export function LogsClient({ orderId, logs }: LogsClientProps) {
           contain '#'). No location selector / settings icon on this frame. */}
       <TopBar
         variant="detail"
-        title="Logs"
+        title="Order Logs"
         backHref={`/orders/${encodeURIComponent(orderId)}`}
         // Matches the built Express Hub logout target (/sign-in); no real auth
         // (OQ-10 — mock-only). Wired per §5.8 "onLogout wired".
@@ -51,31 +51,19 @@ export function LogsClient({ orderId, logs }: LogsClientProps) {
       />
 
       {/* Scrollable body (the layout's main column is overflow-hidden). */}
-      <main className="min-h-0 flex-1 overflow-auto bg-grey-100 p-6">
+      <main className="min-h-0 flex-1 overflow-auto bg-grey-100 px-6 py-4">
         {/* §5.8: a single card-less vertical list of EventLogRow items.
             Ordered list for a11y (CONSTRAINTS). */}
         {logs.length === 0 ? (
-          // Empty state is NOT in the design (§5.8 shows a static populated list,
-          // no empty/loading/filter affordance). Minimal token-styled fallback so
-          // an order with no events doesn't render a blank page.
-          // gap-comment(§5.8): empty/loading states undesigned (OQ-5).
           <p className="text-sm text-text-secondary">No events logged for this order yet.</p>
         ) : (
-          // VISUAL-QA (fix C): a CONTINUOUS vertical timeline rail runs down the
-          // left gutter (outside the cards) connecting every row dot, like the
-          // design. The rail is a single absolutely-positioned line behind the
-          // per-row dots; rows sit in a left-padded column so the cards clear it.
-          <ol role="list" className="relative mx-auto max-w-[1080px] pl-6">
-            {/* Continuous rail: spans from the first dot to the last (inset so it
-                stops at the dot centers, not the list edges). */}
-            <span
-              aria-hidden="true"
-              className="absolute left-[3px] top-5 bottom-5 w-px bg-grey-200"
-            />
-            {logs.map((entry) => (
-              <EventLogRow key={entry.id} entry={entry} />
-            ))}
-          </ol>
+          <div className="rounded-xl bg-white p-4">
+            <ol role="list" className="flex flex-col">
+              {logs.map((entry) => (
+                <EventLogRow key={entry.id} entry={entry} />
+              ))}
+            </ol>
+          </div>
         )}
       </main>
     </>
@@ -104,64 +92,63 @@ function EventLogRow({ entry }: { entry: LogEntry }) {
     : undefined;
 
   return (
-    <li className="relative flex pb-5 last:pb-0">
-      {/* Per-row dot, sitting ON the continuous gutter rail (rendered by the <ol>).
-          Positioned in the left padding column so cards clear it. */}
-      <span
-        aria-hidden="true"
-        className="absolute -left-6 top-4 size-2 rounded-full bg-brand-500 ring-2 ring-grey-100"
-      />
+    <li className="flex gap-4">
+      {/* 60×94px left gutter (Figma: fixed 60px wide, hug 94px, gap 4px).
+          Dot at top-4 + connecting line fill remaining height. */}
+      <div className="flex w-[60px] shrink-0 flex-col items-center gap-1 pl-4 pt-4">
+        <span
+          aria-hidden="true"
+          className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-grey-100"
+        >
+          <span className="size-2 rounded-full bg-brand-500" />
+        </span>
+        <span aria-hidden="true" className="w-px flex-1 bg-grey-200" />
+      </div>
 
-      {/* VISUAL-QA (LG-01 / LG-02 / LG-03): grey-100 (#f3f4f6) card surface, fill
-          only NO border, radius 6 (rounded-md, was radius-panel 12), tighter
-          padding (p-3) to resolve the 76px row height (was 89px). */}
-      <div className="min-w-0 flex-1 rounded-md bg-grey-100 p-3">
-        {/* Top line: order id + timestamp. */}
-        <div className="flex items-start justify-between gap-3">
-          {/* VISUAL-QA (LG-04): order id is Manrope Medium (500), 16/20, ink #131927
-              (was Bold 16/24 near-black). */}
-          <p className="min-w-0 truncate text-base font-medium leading-5 text-ink">
-            Order {entry.orderId}
-          </p>
-          <span className="flex shrink-0 items-center gap-1 text-xs text-text-grey">
-            <Clock className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
-            {/* timestamp is a single combined string in LogEntry
-                ("June 10th, 2026 · 2:30 PM") — the §5.8 split clock/date/time is
-                presentational; render the stored value in a <time> (a11y). */}
-            <time>{entry.timestamp}</time>
-          </span>
-        </div>
+      <div className="min-w-0 flex-1">
+        {/* Top container: 76px content area */}
+        <div className="flex h-[76px] flex-col justify-center rounded-md bg-grey-100 px-3">
+          {/* Top line: order id + timestamp. */}
+          <div className="flex items-start justify-between gap-3">
+            <p className="min-w-0 truncate text-base font-medium leading-5 text-ink">
+              Order {entry.orderId}
+            </p>
+            <span className="flex shrink-0 items-center gap-1 text-xs text-text-grey">
+              <Clock className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              <time>{entry.timestamp}</time>
+            </span>
+          </div>
 
-        {/* Second line: actor + rider (+ optional reason) on the left, badge right. */}
-        <div className="mt-2 flex items-start justify-between gap-3">
-          {/* VISUAL-QA (LG-05): actor/value text is #000000 (labels stay grey). */}
-          <p className="min-w-0 text-xs text-black">
-            <span className="inline-flex items-center gap-1 align-middle">
-              <User className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
-              {entry.actor}
-            </span>
-            <span className="mx-2 text-text-grey" aria-hidden="true">
-              ·
-            </span>
-            <span>
-              <span className="text-text-grey">Rider:</span> {entry.riderName}
-            </span>
-            {entry.reason && (
-              <>
-                <span className="mx-2 text-text-grey" aria-hidden="true">
-                  ·
-                </span>
-                <span>
-                  <span className="text-text-grey">Reason:</span> {entry.reason}
-                </span>
-              </>
-            )}
-          </p>
-
-          <div className="shrink-0">
-            <StatusBadge status={entry.status} emphasis={emphasis} />
+          {/* Second line: actor + rider (+ optional reason) on the left, badge right. */}
+          <div className="mt-2 flex items-start justify-between gap-3">
+            <p className="min-w-0 text-xs text-black">
+              <span className="inline-flex items-center gap-1 align-middle font-normal leading-[140%] text-black">
+                <CircleUser className="h-4 w-4 shrink-0 text-text-grey" aria-hidden="true" />
+                {entry.actor}
+              </span>
+              <span className="mx-2 text-text-grey" aria-hidden="true">·</span>
+              <span>
+                <span className="font-normal leading-[140%] text-text-grey">Rider:</span>{" "}
+                <span className="font-bold leading-4 text-black">{entry.riderName}</span>
+              </span>
+              {entry.reason && (
+                <>
+                  <span className="mx-2 text-text-grey" aria-hidden="true">·</span>
+                  <span>
+                    <span className="font-normal leading-[140%] text-text-grey">Reason:</span>{" "}
+                    <span className="font-bold leading-4 text-black">{entry.reason}</span>
+                  </span>
+                </>
+              )}
+            </p>
+            <div className="shrink-0">
+              <StatusBadge status={entry.status} emphasis={emphasis} className="w-[108px]" />
+            </div>
           </div>
         </div>
+
+        {/* Bottom spacer: 18px */}
+        <div className="h-[18px]" />
       </div>
     </li>
   );
