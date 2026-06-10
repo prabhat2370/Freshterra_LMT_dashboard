@@ -10,6 +10,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
+import { reassignOrderRider } from "@/lib/services";
 import type { EligibleRider } from "@/types/dashboard";
 
 export interface OrderActionsProps {
@@ -20,13 +21,14 @@ export interface OrderActionsProps {
 
 export function OrderActions({ orderId, riderName }: OrderActionsProps) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
-  // Mock-visible state change beyond the toast (per §5.3 CONSTRAINTS): track
-  // the rider chosen in the drawer so the card reflects the reassignment.
-  // TODO(api): POST /api/orders/{id}/reassign then refetch the order.
+  // Track the rider chosen in the drawer so the card reflects the reassignment
+  // (visible state change beyond the toast, §5.3 CONSTRAINTS).
   const [assignedTo, setAssignedTo] = React.useState<string | null>(riderName);
 
   const handleReassigned = (rider: EligibleRider) => {
     setAssignedTo(rider.name);
+    // Persist via the service layer (mock no-op until the backend is wired).
+    void reassignOrderRider(orderId, rider.id);
   };
 
   return (

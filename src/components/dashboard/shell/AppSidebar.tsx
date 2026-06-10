@@ -75,14 +75,15 @@ export function AppSidebar({
   const pathname = usePathname();
 
   return (
-    // Outer slot reserves the COLLAPSED width in normal flow so the layout
-    // allocates the rail's gutter; the inner <nav> is absolutely positioned and
-    // grows to the expanded width on hover/focus WITHOUT reflowing content.
-    // w-[73px]: spec-exact collapsed rail width (§3 / §5.1). Arbitrary px is
-    // spec-sanctioned here (gap-comment per CONSTRAINTS).
+    // Outer slot reserves the rail's gutter in normal flow. It is 73px collapsed
+    // and GROWS to the expanded width on hover/focus, so the main column reflows
+    // (content is pushed right) rather than being overlaid. The inner <nav> fills
+    // the slot at both widths. w-[73px]/260px: spec-exact rail widths (§3 / §5.1).
     <div
       className={cn(
         "group relative z-30 h-full w-[73px] shrink-0",
+        "transition-[width] duration-200 ease-out",
+        "hover:w-[260px] focus-within:w-[260px]",
         className,
       )}
     >
@@ -94,9 +95,9 @@ export function AppSidebar({
           "absolute inset-y-0 left-0 flex h-full w-[73px] flex-col",
           "border-r border-grey-200 bg-background",
           "overflow-hidden transition-[width] duration-200 ease-out",
-          // EXPANDS ON HOVER / FOCUS-WITHIN. w-[258px]: spec-exact expanded
-          // width (§3 "~258px"). Arbitrary px is spec-sanctioned (gap-comment).
-          "group-hover:w-[258px] focus-within:w-[258px]",
+          // EXPANDS ON HOVER / FOCUS-WITHIN. w-[260px]: spec-exact expanded
+          // width (Figma 259px → 260px). Arbitrary px is spec-sanctioned.
+          "group-hover:w-[260px] focus-within:w-[260px]",
         )}
       >
         {/* Logo header — aligns with TopBar height (§5.1 h≈93px). h-[93px] is
@@ -127,6 +128,14 @@ export function AppSidebar({
                   href={href}
                   aria-current={active ? "page" : undefined}
                   title={label}
+                  // After a MOUSE click the link keeps :focus, and focus-within
+                  // would hold the rail open after the cursor leaves. Blur on
+                  // pointer activation (e.detail > 0) so the rail collapses on
+                  // mouse-out; keyboard activation (Enter, detail === 0) keeps
+                  // focus for a11y.
+                  onClick={(e) => {
+                    if (e.detail > 0) e.currentTarget.blur();
+                  }}
                   className={cn(
                     "flex h-[40px] items-center gap-3 rounded-md px-[8px]",
                     "text-sm font-medium transition-colors",
@@ -161,13 +170,14 @@ export function AppSidebar({
           })}
         </ul>
 
-        {/* Bottom slot — online-rider stats (§5.2). Only meaningful on the
-            expanded form, so it fades in with the labels. */}
+        {/* Bottom slot — online-rider stats (§5.2). Full-width footer with a 1px
+            top border, fixed 113px height, 17px top / 16px side padding, 8px gap
+            (Figma). Only meaningful on the expanded form, so it fades in with the
+            labels. */}
         {onlineRiders && (
           <div
             className={cn(
-              "mx-3 mb-4 rounded-[length:var(--radius-panel)] border border-grey-200",
-              "bg-grey-50 p-3",
+              "flex h-[113px] flex-col gap-2 border-t border-grey-200 bg-background px-4 pt-[17px]",
               "opacity-0 transition-opacity duration-150",
               "group-hover:opacity-100 group-focus-within:opacity-100",
             )}
@@ -176,11 +186,12 @@ export function AppSidebar({
             <p className="text-xs font-medium text-text-secondary">
               Total Online Riders
             </p>
-            <p className="mt-1 text-xl font-semibold text-brand-500">
+            <p className="text-2xl font-bold leading-none text-black">
               {onlineRiders.totalOnline}
             </p>
-            <div className="mt-2 flex items-center gap-3 text-xs text-text-grey">
+            <div className="flex items-center gap-2 text-xs text-text-grey">
               <span>In-Store: {onlineRiders.inStore}</span>
+              <span aria-hidden="true" className="h-3 w-px bg-grey-200" />
               <span>En Route: {onlineRiders.enRoute}</span>
             </div>
           </div>

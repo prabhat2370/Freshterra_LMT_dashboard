@@ -30,8 +30,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Download, Pause, Play, Search, Calendar, ChevronDown,
-  ChevronLeft, ChevronRight, MoreVertical,
+  Download, Pause, Play, Search, Calendar, ChevronDown, MoreVertical,
 } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
@@ -41,92 +40,20 @@ import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
 
 import type {
   DashboardMetrics,
-  TabCounts,
-  RiderTabCounts,
   Order,
   OrderStatus,
-  ShiftRider,
   OrderTab,
   RiderShiftTab,
   OrderFilters,
+  OrdersResponse,
+  RidersResponse,
 } from "@/types/dashboard";
 import { DEFAULT_FILTERS } from "@/types/dashboard";
-import {
-  MOCK_METRICS,
-  MOCK_TAB_COUNTS,
-  MOCK_RIDER_COUNTS,
-  MOCK_ORDERS,
-  MOCK_SHIFT_RIDERS,
-} from "@/lib/dashboard-mock";
+import { fetchMetrics, fetchOrders, fetchShiftRiders } from "@/lib/services";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SERVICE LAYER — reads the canonical mock constants (lib/dashboard-mock.ts).
-// Replace each body with a real fetch() on integration; signatures stay stable.
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface OrdersResponse {
-  orders:     Order[];
-  totalCount: number;
-  tabCounts:  TabCounts;
-}
-
-interface RidersResponse {
-  riders:     ShiftRider[];
-  totalCount: number;
-  tabCounts:  RiderTabCounts;
-}
-
-// Tab → allowed canonical OrderStatus values (client-side filtering in mock mode;
-// the real API resolves this server-side via the `tab` query param).
-const TAB_STATUSES: Record<OrderTab, OrderStatus[]> = {
-  Packing:       ["To be Packed"],
-  "To Assign":   ["Ready"],
-  "In Progress": ["Assigned", "Out for Delivery", "Delivery Attempted"],
-  Done:          ["Delivered", "RTO", "Pickup Completed"],
-  All:           [],
-};
-
-/** GET /api/dashboard/metrics */
-async function fetchMetrics(): Promise<DashboardMetrics> {
-  // TODO(api): const res = await fetch("/api/dashboard/metrics"); return res.json();
-  return MOCK_METRICS;
-}
-
-/** GET /api/orders?{OrderFilters as URLSearchParams} */
-async function fetchOrders(f: OrderFilters): Promise<OrdersResponse> {
-  // TODO(api): const res = await fetch(`/api/orders?${new URLSearchParams(...)}`); return res.json();
-  let rows = [...MOCK_ORDERS];
-  if (f.orderId)        rows = rows.filter(o => o.id.toLowerCase().includes(f.orderId.toLowerCase()));
-  if (f.address)        rows = rows.filter(o => o.deliveryAddress.toLowerCase().includes(f.address.toLowerCase()));
-  if (f.rider)          rows = rows.filter(o => o.rider?.name.toLowerCase().includes(f.rider.toLowerCase()) ?? false);
-  if (f.status)         rows = rows.filter(o => o.status === f.status);
-  if (f.orderClass)     rows = rows.filter(o => o.dispatchClass === f.orderClass);
-  if (f.paymentSearch)  rows = rows.filter(o => o.payment.type.toLowerCase().includes(f.paymentSearch.toLowerCase()) || String(o.payment.amount).includes(f.paymentSearch));
-  if (f.timelineStatus) rows = rows.filter(o => o.monitoringStatus === f.timelineStatus);
-  if (f.tab !== "All") {
-    const allowed = TAB_STATUSES[f.tab];
-    rows = rows.filter(o => allowed.includes(o.status));
-  }
-
-  const totalCount = rows.length;
-  const start  = (f.page - 1) * f.pageSize;
-  const orders = rows.slice(start, start + f.pageSize);
-
-  // Canonical tab counts (spec §5.1: Packing 50 / To Assign 250 / …) come from
-  // the data layer, NOT from counting the sample rows.
-  return { orders, totalCount, tabCounts: MOCK_TAB_COUNTS };
-}
-
-/** GET /api/riders?shiftStatus=In+Store */
-async function fetchRiders(status: RiderShiftTab): Promise<RidersResponse> {
-  // TODO(api): const res = await fetch(`/api/riders?shiftStatus=${encodeURIComponent(status)}`); return res.json();
-  void status; // API param; mock returns the same shift roster for every tab
-  return {
-    riders:     MOCK_SHIFT_RIDERS,
-    totalCount: MOCK_SHIFT_RIDERS.length,
-    tabCounts:  MOCK_RIDER_COUNTS,
-  };
-}
+// Data is fetched through the central service layer (src/lib/services.ts):
+// fetchMetrics / fetchOrders / fetchShiftRiders. Those swap mock → real API via
+// NEXT_PUBLIC_API_BASE_URL with no changes here.
 
 // Status options for the "Select Status" filter — derived from the canonical
 // OrderStatus values that actually appear in the dataset.
@@ -159,7 +86,13 @@ export default function DashboardPage() {
 
   const setFilter = useCallback(
     <K extends keyof OrderFilters>(key: K, value: OrderFilters[K]) =>
-      setFilters(prev => ({ ...prev, [key]: value, page: 1 })),
+      setFilters(prev => ({
+        ...prev,
+        [key]: value,
+        // A page change keeps the requested page (so prev/next arrows work);
+        // ANY other filter/pageSize change resets back to page 1.
+        page: key === "page" ? (value as number) : 1,
+      })),
     []
   );
 
@@ -176,7 +109,11 @@ export default function DashboardPage() {
     fetchOrders(filters).then(setOrdersData).finally(() => setOrdersLoading(false));
   }, [filters]);
 
-  useEffect(() => { fetchRiders(activeRiderTab).then(setRidersData); }, [activeRiderTab]);
+  useEffect(() => { fetchShiftRiders(activeRiderTab).then(setRidersData); }, [activeRiderTab]);
+
+  // Reset the rider-panel pager when the tab or its filters change (so a stale
+  // page never leaves the list empty) — mirrors the orders table's page reset.
+  useEffect(() => { setRiderPage(1); }, [activeRiderTab, riderBusySearch, riderEtaFilter]);
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const orders      = ordersData?.orders     ?? [];
@@ -185,6 +122,17 @@ export default function DashboardPage() {
   const riderCounts = ridersData?.tabCounts;
   const totalOrders = ordersData?.totalCount ?? 0;
   const totalPages  = Math.max(1, Math.ceil(totalOrders / filters.pageSize));
+
+  // Rider panel: filter (search + ETA) then paginate client-side, same model as
+  // the orders table. `filteredRiders.length` drives the Next-button disable.
+  const filteredRiders = riders.filter(r =>
+    (!riderBusySearch || r.name.toLowerCase().includes(riderBusySearch.toLowerCase())) &&
+    (!riderEtaFilter  || r.eta === riderEtaFilter)
+  );
+  const pagedRiders = filteredRiders.slice(
+    (riderPage - 1) * riderPageSize,
+    riderPage * riderPageSize,
+  );
 
   const ORDER_TABS: { label: OrderTab; count: number }[] = [
     { label: "Packing",     count: tabCounts?.packing    ?? 0 },
@@ -233,15 +181,17 @@ export default function DashboardPage() {
       ),
     },
     { id: "status", header: "Status", width: "143px",
-      cell: (o) => <StatusBadge status={o.status} /> },
+      // Figma: fixed 108×20px status pill, centered.
+      cell: (o) => <StatusBadge status={o.status} className="w-[108px]" /> },
     { id: "class", header: "Class", width: "143px",
       cell: (o) => {
         const cls =
-          o.dispatchClass === "Ambient" ? "bg-amber-50 text-amber-700" :
-          o.dispatchClass === "Frozen"  ? "bg-grey-100 text-text-secondary" :
-                                          "bg-blue-50 text-blue-600";
+          o.dispatchClass === "Ambient" ? "bg-amber-50 text-amber-700 border-amber-700/30" :
+          o.dispatchClass === "Frozen"  ? "bg-grey-100 text-text-secondary border-grey-200" :
+                                          "bg-blue-50 text-blue-600 border-blue-600/30";
         return (
-          <span className={`inline-flex h-5 items-center justify-center rounded-md px-1 text-[10px] font-semibold leading-[14px] whitespace-nowrap ${cls}`}>
+          // Figma: fixed 80×20px tint pill, 6px radius, 1px border, centered.
+          <span className={`inline-flex h-5 w-[80px] items-center justify-center rounded-[6px] border px-1 text-[10px] font-semibold leading-[14px] whitespace-nowrap ${cls}`}>
             {o.dispatchClass}
           </span>
         );
@@ -261,7 +211,7 @@ export default function DashboardPage() {
           o.monitoringStatus === "On Time" ? "On Track" :
           o.monitoringStatus === "Breach"  ? "Delayed"  :
                                              "At Risk";
-        return <StatusBadge status={o.monitoringStatus} label={label} />;
+        return <StatusBadge status={o.monitoringStatus} label={label} className="w-[108px]" />;
       },
     },
     { id: "action", header: "Action", width: "91px", align: "center",
@@ -511,11 +461,7 @@ export default function DashboardPage() {
                     </div>
                     {/* Data rows */}
                     <div className="min-h-0 flex-1 divide-y divide-dashed divide-grey-200 overflow-y-auto">
-                      {riders
-                        .filter(r =>
-                          (!riderBusySearch || r.name.toLowerCase().includes(riderBusySearch.toLowerCase())) &&
-                          (!riderEtaFilter  || r.eta === riderEtaFilter)
-                        )
+                      {pagedRiders
                         .map(rider => (
                           <div key={rider.id} className="flex h-[42px] items-center">
                             <div className="flex w-[133px] shrink-0 items-center px-4">
@@ -541,8 +487,11 @@ export default function DashboardPage() {
                       <span className="text-sm font-bold leading-[21px] text-foreground">Rider</span>
                     </div>
                     <div className="shrink-0 px-4 pb-3">
-                      <div className="flex w-full items-center gap-[3px] border-b border-text-grey pb-[3px]">
+                      {/* Match the Busy/Returning tabs: search bar width = 133px Rider column. */}
+                      <div className="flex w-[133px] items-center gap-[3px] border-b border-text-grey pb-[3px]">
                         <input
+                          value={riderBusySearch}
+                          onChange={e => setRiderBusySearch(e.target.value)}
                           placeholder="Search Rider"
                           className="w-full bg-transparent text-xs font-normal leading-[140%] text-text-secondary placeholder:text-text-grey focus:outline-none"
                         />
@@ -550,7 +499,8 @@ export default function DashboardPage() {
                       </div>
                     </div>
                     <div className="min-h-0 flex-1 divide-y divide-grey-200 overflow-y-auto border-t border-grey-200">
-                      {riders.map(rider => (
+                      {pagedRiders
+                        .map(rider => (
                         <div key={rider.id} className="flex h-[42px] items-center px-4 py-[4px]">
                           <div>
                             <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
@@ -579,8 +529,8 @@ export default function DashboardPage() {
                 </span>
                 <button
                   onClick={() => setRiderPage(p => p + 1)}
-                  disabled={riderPage * riderPageSize >= (ridersData?.totalCount ?? 0)}
-                  className={`flex items-center justify-center transition-colors ${riderPage * riderPageSize >= (ridersData?.totalCount ?? 0) ? "text-text-grey" : "text-[#18532F]"}`}
+                  disabled={riderPage * riderPageSize >= filteredRiders.length}
+                  className={`flex items-center justify-center transition-colors ${riderPage * riderPageSize >= filteredRiders.length ? "text-text-grey" : "text-[#18532F]"}`}
                 >
                   <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M0 0L7 6L0 12Z"/></svg>
                 </button>

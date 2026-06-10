@@ -43,7 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { fetchEligibleRiders } from "@/lib/dashboard-mock";
+import { fetchEligibleRiders } from "@/lib/services";
 import type { EligibleRider } from "@/types/dashboard";
 
 export interface ReassignRiderDrawerProps {

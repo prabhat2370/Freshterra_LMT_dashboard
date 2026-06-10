@@ -405,6 +405,7 @@ export function PortView({ rider }: { rider: RiderDetail }) {
                         ? "Present"
                         : undefined
                     }
+                    className="w-[66px]"
                   />
                 </dd>
               </div>
@@ -423,20 +424,17 @@ export function PortView({ rider }: { rider: RiderDetail }) {
           <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">Actions</h2>
             <div className="flex flex-col gap-3">
-              {/* VISUAL-QA: outline-green, opens the BUILT UpdateAttendanceDrawer
-                  (§5.6). Label "Mark Attendance" per design copy. */}
+              {/* Mark Attendance — outline, 1.5px forest-green border, 40px tall */}
               <Button
                 type="button"
                 variant="outline"
-                className="w-full border-brand-500 text-brand-500 hover:bg-brand-50"
+                className="h-10 w-full rounded-md border-[1.5px] border-[#18532F] text-[14px] font-bold leading-[16px] tracking-[0%] text-[#18532F] hover:bg-[#18532F]/5"
                 onClick={() => setAttendanceOpen(true)}
               >
                 Mark Attendance
               </Button>
 
-              {/* Home Store selector (design): "Home Store:" label + dropdown
-                  pre-selected to the rider's current home store. gap: change-store
-                  interaction not wired (no service designed) → presentational. */}
+              {/* Home Store selector */}
               <div className="flex flex-col gap-2">
                 <span className="text-[14px] font-medium leading-[16px] text-black">
                   Home Store:
@@ -459,6 +457,14 @@ export function PortView({ rider }: { rider: RiderDetail }) {
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Change Home store for today — filled dark-green primary button */}
+              <Button
+                type="button"
+                className="h-10 w-full rounded-md bg-[#18532F] text-[14px] font-bold leading-[16px] tracking-[0%] text-white hover:bg-[#18532F]/90"
+              >
+                Change Home store for today
+              </Button>
             </div>
           </Card>
         </div>

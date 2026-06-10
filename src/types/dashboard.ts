@@ -123,6 +123,30 @@ export interface EligibleRider {
   idleSinceDisplay: string;  // e.g. "12 min"
 }
 
+// ─── Service response envelopes ───────────────────────────────────────────────
+// The shapes the backend returns from the list endpoints (data + meta). The
+// service layer (src/lib/services.ts) returns exactly these.
+
+/** GET /api/orders?{OrderFilters} → paged orders + tab counts. */
+export interface OrdersResponse {
+  orders:     Order[];
+  totalCount: number;
+  tabCounts:  TabCounts;
+}
+
+/** GET /api/riders?shiftStatus={tab} → shift riders + tab counts. */
+export interface RidersResponse {
+  riders:     ShiftRider[];
+  totalCount: number;
+  tabCounts:  RiderTabCounts;
+}
+
+/** GET /api/riders/roster?{RiderRosterFilters} → paged roster rows. */
+export interface RosterResponse {
+  rows:       RiderRow[];
+  totalCount: number;
+}
+
 // ─── Filter / Query Params ────────────────────────────────────────────────────
 // Becomes URLSearchParams when passed to /api/orders
 

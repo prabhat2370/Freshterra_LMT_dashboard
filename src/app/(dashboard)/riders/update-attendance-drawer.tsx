@@ -1,41 +1,13 @@
 "use client";
 
-/**
- * UpdateAttendanceDrawer — spec §5.6 (Update Attendance drawer, `585:33762`
- * overlay).
- *
- * SideDrawer (attendance width preset, §5.6 narrower variant) with the §5.6
- * fields: Rider (read-only, pre-filled), Punch In Time / Punch Out Time
- * (clock-icon time pickers), a "Time" label, and a Reason textarea with a
- * `0/240` counter (ATTENDANCE_REASON_MAX). Sticky footer: Cancel (outline) /
- * Update (filled green). Confirm → submitAttendance → sonner success toast +
- * close. SideDrawer (ui/sheet) provides scrim/focus-trap/Esc/close-X.
- *
- * ENTRY POINT (supervisor note): §5.6 places this drawer as an overlay on the
- * Rider detail / Port View screen (§5.5), which is NOT in the pilot and is outside
- * this dev's boundary (riders/** roster page). So it is built standalone +
- * exported cleanly for the Rider-detail owner to import. The roster page (§5.4)
- * mounts it from a roster row action as a usable entry point on THIS screen (see
- * client view).
- *
- * gaps/OQs:
- *  - OQ-6: the "Time" label has no field beneath it in the design ("computed
- *    duration?"). Rendered as a read-only computed worked-duration line derived
- *    from punch-in/out; gap-commented — confirm intent.
- *  - Time pickers use native <input type="time"> (the clock affordance is native;
- *    §3 TimePicker is an undesigned-internals BUILD). No custom clock popover.
- *  - OQ-5: validation/error states aren't designed; Update is disabled until both
- *    punch times are set (minimal, gap-commented).
- */
-
 import * as React from "react";
 import { toast } from "sonner";
-import { Clock } from "lucide-react";
+import { Clock, ChevronLeft, ChevronRight } from "lucide-react";
 import { SideDrawer, DRAWER_WIDTH_PX } from "@/components/dashboard/side-drawer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { submitAttendance } from "@/lib/dashboard-mock";
+import { submitAttendance } from "@/lib/services";
 import { ATTENDANCE_REASON_MAX } from "@/types/dashboard";
 import type { AttendanceDraft } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
@@ -43,26 +15,314 @@ import { cn } from "@/lib/utils";
 export interface UpdateAttendanceDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Rider this attendance update is for (id + display name). */
   riderId: string;
   riderName: string;
-  /** Called after a successful submit (parent can refetch — visible state change). */
   onUpdated?: (draft: AttendanceDraft) => void;
 }
 
-/** Computes a "Xh Ym" worked-duration label from two HH:MM time strings. */
-function workedDuration(punchIn: string, punchOut: string): string | null {
-  if (!punchIn || !punchOut) return null;
-  const [inH, inM] = punchIn.split(":").map(Number);
-  const [outH, outM] = punchOut.split(":").map(Number);
-  if ([inH, inM, outH, outM].some((n) => Number.isNaN(n))) return null;
-  let mins = outH * 60 + outM - (inH * 60 + inM);
-  if (mins < 0) mins += 24 * 60; // wrap past midnight
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${h}h ${m}m`;
+function extractHM(val: string): { h: number; m: number } | null {
+  // Parses both "HH:MM" and "DD/MM/YYYY, HH:MM AM/PM"
+  const match = val.match(/(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
+  if (!match) return null;
+  let h = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const ap = match[3]?.toUpperCase();
+  if (ap === "PM" && h !== 12) h += 12;
+  if (ap === "AM" && h === 12) h = 0;
+  return { h, m };
 }
 
+function workedDuration(punchIn: string, punchOut: string): string | null {
+  if (!punchIn || !punchOut) return null;
+  const inT = extractHM(punchIn);
+  const outT = extractHM(punchOut);
+  if (!inT || !outT) return null;
+  let mins = outT.h * 60 + outT.m - (inT.h * 60 + inT.m);
+  if (mins < 0) mins += 24 * 60;
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+
+// ─── DateTimePicker ──────────────────────────────────────────────────────────
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+function DateTimePicker({
+  id,
+  value,
+  onChange,
+  placeholder,
+}: {
+  id: string;
+  value: string; // "HH:MM" 24h
+  onChange: (val: string) => void;
+  placeholder: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const now = new Date();
+  const nowH = now.getHours();
+  const nowH12 = nowH % 12 || 12;
+  const [viewYear, setViewYear] = React.useState(now.getFullYear());
+  const [viewMonth, setViewMonth] = React.useState(now.getMonth());
+  const [selectedDay, setSelectedDay] = React.useState<number | null>(now.getDate());
+  const [selectedMonth, setSelectedMonth] = React.useState<number | null>(now.getMonth());
+  const [selectedYear, setSelectedYear] = React.useState<number | null>(now.getFullYear());
+  const [hours, setHours] = React.useState(String(nowH12).padStart(2, "0"));
+  const [minutes, setMinutes] = React.useState(String(now.getMinutes()).padStart(2, "0"));
+  const [ampm, setAmpm] = React.useState<"AM" | "PM">(nowH >= 12 ? "PM" : "AM");
+
+  // Sync picker state when reopened with an existing value
+  React.useEffect(() => {
+    if (open && value) {
+      const t = extractHM(value);
+      if (t) {
+        const isPm = t.h >= 12;
+        setAmpm(isPm ? "PM" : "AM");
+        setHours(String(isPm ? (t.h - 12 || 12) : (t.h || 12)).padStart(2, "0"));
+        setMinutes(String(t.m).padStart(2, "0"));
+      }
+      // Parse stored date portion "DD/MM/YYYY, ..."
+      const dateMatch = value.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      if (dateMatch) {
+        setSelectedDay(parseInt(dateMatch[1], 10));
+        setSelectedMonth(parseInt(dateMatch[2], 10) - 1);
+        setSelectedYear(parseInt(dateMatch[3], 10));
+        setViewMonth(parseInt(dateMatch[2], 10) - 1);
+        setViewYear(parseInt(dateMatch[3], 10));
+      }
+    }
+  }, [open]);
+
+  // Calendar grid
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const firstDayOfWeek = new Date(viewYear, viewMonth, 1).getDay();
+  const prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
+  const cells: { day: number; thisMonth: boolean }[] = [];
+  for (let i = 0; i < firstDayOfWeek; i++)
+    cells.push({ day: prevMonthDays - firstDayOfWeek + 1 + i, thisMonth: false });
+  for (let d = 1; d <= daysInMonth; d++)
+    cells.push({ day: d, thisMonth: true });
+  const remaining = 42 - cells.length;
+  for (let i = 1; i <= remaining; i++)
+    cells.push({ day: i, thisMonth: false });
+
+  const prevMonth = () => {
+    if (viewMonth === 0) { setViewMonth(11); setViewYear((y) => y - 1); }
+    else setViewMonth((m) => m - 1);
+  };
+  const nextMonth = () => {
+    if (viewMonth === 11) { setViewMonth(0); setViewYear((y) => y + 1); }
+    else setViewMonth((m) => m + 1);
+  };
+
+  const confirm = () => {
+    const day = selectedDay ?? now.getDate();
+    const month = selectedMonth ?? now.getMonth();
+    const year = selectedYear ?? now.getFullYear();
+    const dateStr = `${String(day).padStart(2, "0")}/${String(month + 1).padStart(2, "0")}/${year}`;
+    const hh = String(parseInt(hours, 10) || 12).padStart(2, "0");
+    const mm = String(parseInt(minutes, 10) || 0).padStart(2, "0");
+    onChange(`${dateStr}, ${hh}:${mm} ${ampm}`);
+    setOpen(false);
+  };
+
+  // Display label — value is already "DD/MM/YYYY, HH:MM AM/PM"
+  const displayValue = value;
+
+  // Close on outside click
+  const popupRef = React.useRef<HTMLDivElement>(null);
+  const triggerRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (
+        popupRef.current && !popupRef.current.contains(e.target as Node) &&
+        triggerRef.current && !triggerRef.current.contains(e.target as Node)
+      ) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  return (
+    <div className="relative">
+      {/* Trigger field */}
+      <div
+        ref={triggerRef}
+        id={id}
+        role="button"
+        tabIndex={0}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => e.key === "Enter" && setOpen((o) => !o)}
+        className="flex h-9 cursor-pointer items-center justify-between rounded-md border border-grey-200 px-3 focus:outline-none focus:ring-1 focus:ring-brand-500"
+      >
+        <span className={cn("text-[12px] font-bold leading-[16px] tracking-[0px]", value ? "text-black" : "text-text-grey font-normal")}>
+          {value ? displayValue : placeholder}
+        </span>
+        <Clock className="h-4 w-4 shrink-0 text-text-grey" aria-hidden="true" />
+      </div>
+
+      {/* Popup */}
+      {open && (
+        <div
+          ref={popupRef}
+          className="absolute left-0 top-full z-50 mt-1 w-[328px] rounded-xl border border-grey-200 bg-white p-4 shadow-lg"
+        >
+          {/* Month / Year nav */}
+          <div className="mb-3 flex items-center justify-between">
+            {/* Left: month name + year with year-navigation arrows */}
+            <div className="flex items-center gap-1">
+              <span className="text-sm font-bold text-black">
+                {MONTH_NAMES[viewMonth]}
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewYear((y) => y - 1)}
+                className="flex h-6 w-6 items-center justify-center rounded hover:bg-grey-100"
+              >
+                <ChevronLeft className="h-3 w-3 text-text-grey" />
+              </button>
+              <span className="text-sm font-bold text-black">{viewYear}</span>
+              <button
+                type="button"
+                onClick={() => setViewYear((y) => y + 1)}
+                className="flex h-6 w-6 items-center justify-center rounded hover:bg-grey-100"
+              >
+                <ChevronRight className="h-3 w-3 text-text-grey" />
+              </button>
+            </div>
+            {/* Right: month navigation arrows */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={prevMonth}
+                className="flex h-7 w-7 items-center justify-center rounded hover:bg-grey-100"
+              >
+                <ChevronLeft className="h-4 w-4 text-text-grey" />
+              </button>
+              <button
+                type="button"
+                onClick={nextMonth}
+                className="flex h-7 w-7 items-center justify-center rounded hover:bg-grey-100"
+              >
+                <ChevronRight className="h-4 w-4 text-text-grey" />
+              </button>
+            </div>
+          </div>
+
+          {/* Day headers */}
+          <div className="mb-1 grid grid-cols-7 text-center">
+            {DAY_NAMES.map((d) => (
+              <div key={d} className="py-1 text-[10px] font-medium text-text-grey">{d}</div>
+            ))}
+          </div>
+
+          {/* Calendar days */}
+          <div className="grid grid-cols-7 text-center">
+            {cells.map((cell, i) => {
+              const isSelected =
+                cell.thisMonth &&
+                cell.day === selectedDay &&
+                viewMonth === selectedMonth &&
+                viewYear === selectedYear;
+              const isToday =
+                cell.thisMonth &&
+                cell.day === now.getDate() &&
+                viewMonth === now.getMonth() &&
+                viewYear === now.getFullYear();
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => {
+                    if (cell.thisMonth) {
+                      setSelectedDay(cell.day);
+                      setSelectedMonth(viewMonth);
+                      setSelectedYear(viewYear);
+                    }
+                  }}
+                  className={cn(
+                    "mx-auto my-0.5 flex h-8 w-8 items-center justify-center rounded-full text-sm",
+                    !cell.thisMonth && "text-grey-300 cursor-default",
+                    cell.thisMonth && !isSelected && "text-black hover:bg-grey-100",
+                    isSelected && "bg-brand-500 text-white",
+                    isToday && !isSelected && "font-bold text-brand-500",
+                  )}
+                >
+                  {cell.day}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Time picker */}
+          <div className="mt-3 flex items-center gap-3 border-t border-grey-100 pt-3">
+            <span className="text-sm font-bold text-black">Time</span>
+            {/* HH : MM */}
+            <div className="flex items-center gap-0.5 rounded-md border border-grey-200 px-2 py-1">
+              <input
+                type="text"
+                value={hours}
+                maxLength={2}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, "").slice(0, 2);
+                  const n = parseInt(v, 10);
+                  if (!v || (n >= 1 && n <= 12)) setHours(v);
+                }}
+                onBlur={() => setHours((h) => String(parseInt(h || "12", 10)).padStart(2, "0"))}
+                className="w-6 bg-transparent text-center text-sm font-medium text-black focus:outline-none"
+              />
+              <span className="text-sm font-medium text-black">:</span>
+              <input
+                type="text"
+                value={minutes}
+                maxLength={2}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, "").slice(0, 2);
+                  const n = parseInt(v, 10);
+                  if (!v || (n >= 0 && n <= 59)) setMinutes(v);
+                }}
+                onBlur={() => setMinutes((m) => String(parseInt(m || "0", 10)).padStart(2, "0"))}
+                className="w-6 bg-transparent text-center text-sm font-medium text-black focus:outline-none"
+              />
+            </div>
+            {/* AM / PM */}
+            <div className="flex overflow-hidden rounded-md border border-grey-200">
+              <button
+                type="button"
+                onClick={() => setAmpm("AM")}
+                className={cn(
+                  "px-3 py-1 text-sm font-medium",
+                  ampm === "AM" ? "bg-brand-500 text-white" : "text-text-grey hover:bg-grey-50",
+                )}
+              >
+                AM
+              </button>
+              <button
+                type="button"
+                onClick={() => setAmpm("PM")}
+                className={cn(
+                  "px-3 py-1 text-sm font-medium",
+                  ampm === "PM" ? "bg-brand-500 text-white" : "text-text-grey hover:bg-grey-50",
+                )}
+              >
+                PM
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={confirm}
+              className="ml-auto rounded-md bg-brand-500 px-3 py-1 text-sm font-bold text-white hover:bg-brand-400"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── UpdateAttendanceDrawer ───────────────────────────────────────────────────
 export function UpdateAttendanceDrawer({
   open,
   onOpenChange,
@@ -75,7 +335,6 @@ export function UpdateAttendanceDrawer({
   const [reason, setReason] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
 
-  // Reset the form whenever the drawer closes.
   React.useEffect(() => {
     if (!open) {
       setPunchIn("");
@@ -89,18 +348,10 @@ export function UpdateAttendanceDrawer({
 
   const handleSubmit = async () => {
     setSubmitting(true);
-    const draft: AttendanceDraft = {
-      riderId,
-      riderName,
-      punchInTime: punchIn,
-      punchOutTime: punchOut,
-      reason,
-    };
+    const draft: AttendanceDraft = { riderId, riderName, punchInTime: punchIn, punchOutTime: punchOut, reason };
     try {
       await submitAttendance(draft);
       onUpdated?.(draft);
-      // PROPOSED copy — §5.6 specifies a confirmation toast but not its exact
-      // string (OQ-6). Replace when the design copy lands.
       toast.success(`Attendance updated for ${riderName}`);
       onOpenChange(false);
     } finally {
@@ -114,24 +365,23 @@ export function UpdateAttendanceDrawer({
       onOpenChange={onOpenChange}
       widthPx={DRAWER_WIDTH_PX.attendance}
       title="Update Attendance"
+      headerClassName="px-5 pt-[30px] pb-[9px]"
+      footerClassName="px-5 py-6"
+      contentClassName="px-5 py-6"
       footer={
         <div className="flex items-center justify-end gap-3">
           <Button
             type="button"
             variant="outline"
-            className="border-brand-500 text-brand-500 hover:bg-brand-50"
+            className="h-10 w-[163px] rounded-[6px] border-brand-500 px-4 font-bold text-brand-500 hover:bg-brand-50"
             onClick={() => onOpenChange(false)}
           >
             Cancel
           </Button>
-          {/* VISUAL-QA (AD-01 / AD-04 / AD-05): Update = solid brand-green
-              (#18532f) — was the shadcn default near-black --primary leaking
-              zinc-900; h-40; Manrope Bold (700); text #fcfaf5. */}
           <Button
             type="button"
             onClick={handleSubmit}
-            className="h-10 bg-brand-500 font-bold text-[#fcfaf5] hover:bg-brand-400"
-            // OQ-5: validation not designed — require both punch times.
+            className="h-10 w-[163px] rounded-[6px] bg-brand-500 px-4 font-bold text-[#fcfaf5] hover:bg-brand-400"
             disabled={submitting || !punchIn || !punchOut}
           >
             {submitting ? "Updating…" : "Update"}
@@ -139,10 +389,10 @@ export function UpdateAttendanceDrawer({
         </div>
       }
     >
-      <div className="flex flex-col gap-4">
-        {/* Rider — read-only, pre-filled (§5.6 "filled 'Pankaj Kumar'"). */}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="attendance-rider" className="text-xs text-text-secondary">
+      <div className="flex flex-col gap-6">
+        {/* Rider */}
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="attendance-rider" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
             Rider
           </Label>
           <input
@@ -153,52 +403,35 @@ export function UpdateAttendanceDrawer({
           />
         </div>
 
-        {/* Punch In / Punch Out time pickers (clock-icon). */}
+        {/* Punch In / Punch Out */}
         <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="punch-in" className="text-xs text-text-secondary">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="punch-in" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
               Punch In Time
             </Label>
-            <div className="flex items-center gap-2 rounded-md border border-grey-200 px-3 focus-within:ring-1 focus-within:ring-brand-500">
-              <input
-                id="punch-in"
-                type="time"
-                value={punchIn}
-                onChange={(e) => setPunchIn(e.target.value)}
-                className="h-9 w-full bg-transparent text-sm text-foreground focus:outline-none"
-              />
-              <Clock className="h-4 w-4 shrink-0 text-text-grey" aria-hidden="true" />
-            </div>
+            <DateTimePicker
+              id="punch-in"
+              value={punchIn}
+              onChange={setPunchIn}
+              placeholder="Select Punch In Time"
+            />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="punch-out" className="text-xs text-text-secondary">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="punch-out" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
               Punch Out Time
             </Label>
-            <div className="flex items-center gap-2 rounded-md border border-grey-200 px-3 focus-within:ring-1 focus-within:ring-brand-500">
-              <input
-                id="punch-out"
-                type="time"
-                value={punchOut}
-                onChange={(e) => setPunchOut(e.target.value)}
-                className="h-9 w-full bg-transparent text-sm text-foreground focus:outline-none"
-              />
-              <Clock className="h-4 w-4 shrink-0 text-text-grey" aria-hidden="true" />
-            </div>
+            <DateTimePicker
+              id="punch-out"
+              value={punchOut}
+              onChange={setPunchOut}
+              placeholder="Select Punch Out Time"
+            />
           </div>
         </div>
 
-        {/* "Time" label (§5.6). OQ-6: no field beneath in design — rendered as a
-            computed worked-duration read-out. Confirm intent. */}
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-text-secondary">Time</span>
-          <span className="text-sm font-medium text-foreground">
-            {duration ?? "—"}
-          </span>
-        </div>
-
-        {/* Reason textarea with 0/240 counter. */}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="attendance-reason" className="text-xs text-text-secondary">
+        {/* Reason */}
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="attendance-reason" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
             Reason
           </Label>
           <Textarea
@@ -212,10 +445,7 @@ export function UpdateAttendanceDrawer({
           />
           <span
             id="attendance-reason-counter"
-            className={cn(
-              "self-end text-xs",
-              remaining === 0 ? "text-status-breach" : "text-text-grey",
-            )}
+            className={cn("self-end text-xs", remaining === 0 ? "text-status-breach" : "text-text-grey")}
           >
             {reason.length}/{ATTENDANCE_REASON_MAX}
           </span>

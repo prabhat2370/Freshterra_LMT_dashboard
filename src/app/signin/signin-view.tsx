@@ -34,7 +34,7 @@ import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { signIn } from "@/lib/dashboard-mock";
+import { signIn } from "@/lib/services";
 import type { SignInForm } from "@/types/dashboard";
 
 export function SignInView() {

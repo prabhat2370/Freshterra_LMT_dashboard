@@ -11,7 +11,7 @@
 // merged shared code consumed read-only via their public APIs.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { fetchDispatchSettings } from "@/lib/dashboard-mock";
+import { fetchDispatchSettings } from "@/lib/services";
 import { SettingsView } from "./settings-view";
 
 export default async function SettingsPage() {

@@ -44,7 +44,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { saveDispatchSettings } from "@/lib/dashboard-mock";
+import { saveDispatchSettings } from "@/lib/services";
 import type { DispatchSettings } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
 
@@ -64,11 +64,13 @@ interface NumericFieldProps {
   value: number;
   disabled: boolean;
   onChange: (value: number) => void;
+  /** Optional extra classes on the field wrapper (e.g. a fixed width). */
+  className?: string;
 }
 
-function NumericField({ id, label, suffix, value, disabled, onChange }: NumericFieldProps) {
+function NumericField({ id, label, suffix, value, disabled, onChange, className }: NumericFieldProps) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn("flex flex-col gap-1.5", className)}>
       <Label
         htmlFor={id}
         className={cn(
@@ -171,7 +173,7 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
         {/* §5.7 region 3 / VISUAL-QA (fix A): single bordered Settings card spanning
             the full content area (~1180px at the 1440 viewport). No full-width
             horizontal divider rules between sections (design uses whitespace). */}
-        <Card className="mx-auto w-full max-w-[1180px] rounded-[length:var(--radius-panel)] p-6 shadow-none">
+        <Card className="w-full rounded-[length:var(--radius-panel)] p-4 shadow-none">
           <div className="flex flex-col gap-8">
             {/* Section A — Dispatch Settings (§5.7).
                 VISUAL-QA: Breach Threshold % + Second Breach Threshold % sit
@@ -183,7 +185,8 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
               onToggle={(v) => update("dispatchEnabled", v)}
             >
               <div className="flex flex-col gap-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {/* Two side-by-side fields: each 400px wide, 24px gap (Figma). */}
+                <div className="flex flex-col gap-6 sm:flex-row">
                   <NumericField
                     id="breach-threshold"
                     label="Breach Threshold %"
@@ -191,6 +194,7 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                     value={settings.breachThresholdPct}
                     disabled={!settings.dispatchEnabled}
                     onChange={(v) => update("breachThresholdPct", v)}
+                    className="w-full sm:w-[400px]"
                   />
                   <NumericField
                     id="second-breach-threshold"
@@ -199,26 +203,26 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                     value={settings.secondBreachThresholdPct}
                     disabled={!settings.dispatchEnabled}
                     onChange={(v) => update("secondBreachThresholdPct", v)}
+                    className="w-full sm:w-[400px]"
                   />
                 </div>
-                {/* Auto-Assignment Timeout on its own row below (constrained to
-                    one column width so it doesn't stretch full-card). */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <NumericField
-                    id="auto-assign-timeout"
-                    label="Auto-Assignment Timeout"
-                    suffix="%"
-                    value={settings.autoAssignTimeoutPct}
-                    disabled={!settings.dispatchEnabled}
-                    onChange={(v) => update("autoAssignTimeoutPct", v)}
-                  />
-                </div>
+                {/* Auto-Assignment Timeout on its own row below (400px wide). */}
+                <NumericField
+                  id="auto-assign-timeout"
+                  label="Auto-Assignment Timeout"
+                  suffix="%"
+                  value={settings.autoAssignTimeoutPct}
+                  disabled={!settings.dispatchEnabled}
+                  onChange={(v) => update("autoAssignTimeoutPct", v)}
+                  className="w-full sm:w-[400px]"
+                />
               </div>
             </Section>
 
             {/* Sections B + C — Value Based OTP and Geofence as two side-by-side
-                section columns (VISUAL-QA), each with its own inline toggle. */}
-            <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+                section columns, each 400px wide with a 24px gap so the columns
+                line up with the Dispatch row above (Figma). */}
+            <div className="flex flex-col gap-8 sm:flex-row sm:gap-6">
               <Section
                 title="Value Based OTP"
                 switchId="otp-toggle"
@@ -232,6 +236,7 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                   value={settings.valueBasedOtpAmount}
                   disabled={!settings.otpEnabled}
                   onChange={(v) => update("valueBasedOtpAmount", v)}
+                  className="w-full sm:w-[400px]"
                 />
               </Section>
 
@@ -248,6 +253,7 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                   value={settings.geofenceRadiusMeters}
                   disabled={!settings.geofenceEnabled}
                   onChange={(v) => update("geofenceRadiusMeters", v)}
+                  className="w-full sm:w-[400px]"
                 />
               </Section>
             </div>

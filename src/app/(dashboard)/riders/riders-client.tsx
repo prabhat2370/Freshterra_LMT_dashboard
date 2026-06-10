@@ -36,7 +36,7 @@ import {
 import {
   fetchRiderRosterMetrics,
   fetchRiderRoster,
-} from "@/lib/dashboard-mock";
+} from "@/lib/services";
 import {
   DEFAULT_RIDER_FILTERS,
   type RiderRow,

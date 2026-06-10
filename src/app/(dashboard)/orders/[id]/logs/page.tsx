@@ -25,19 +25,8 @@
 
 import { notFound } from "next/navigation";
 
-import { MOCK_ORDERS, fetchOrderLogs } from "@/lib/dashboard-mock";
-import type { Order } from "@/types/dashboard";
+import { fetchOrderById, fetchOrderLogs } from "@/lib/services";
 import { LogsClient } from "./logs-client";
-
-// Order ids may contain '#' → the route segment is encoded. Decode and validate
-// against the canonical mock; unknown → notFound() (spec HARD req, mirrors the
-// order page's fetchOrderById). Service-function shape so swapping
-// mock → GET /api/orders/:id is a one-line body change (§6).
-async function fetchOrderById(id: string): Promise<Order | null> {
-  // TODO(api): const res = await fetch(`/api/orders/${encodeURIComponent(id)}`);
-  //            return res.ok ? res.json() : null;
-  return MOCK_ORDERS.find((o) => o.id === id) ?? null;
-}
 
 // Next.js 16 App Router: dynamic route params are a Promise.
 interface OrderLogsPageProps {

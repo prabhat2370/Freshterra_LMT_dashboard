@@ -17,9 +17,20 @@ import type {
   TabCounts,
   RiderTabCounts,
   Order,
+  OrderStatus,
+  OrderTab,
+  OrderFilters,
+  OrdersResponse,
+  RidersResponse,
+  RosterResponse,
+  RiderShiftTab,
+  MonitoringStatus,
+  DispatchClass,
   ShiftRider,
   EligibleRider,
   RiderRow,
+  KycStatus,
+  RiderPresenceStatus,
   RiderRosterMetrics,
   RiderRosterFilters,
   RiderDetail,
@@ -59,7 +70,7 @@ export const MOCK_RIDER_COUNTS: RiderTabCounts = {
 
 // ─── Orders ───────────────────────────────────────────────────────────────────
 
-export const MOCK_ORDERS: Order[] = [
+const BASE_ORDERS: Order[] = [
   {
     id: "#12456", customerName: "Amit Sharma", customerPhone: "+91 9811122233",
     orderTime: "16 Jul, 09:03 PM",
@@ -265,9 +276,54 @@ export const MOCK_ORDERS: Order[] = [
   },
 ];
 
+// The Express Hub orders table paginates over many orders. The 10 hand-authored
+// BASE_ORDERS are augmented with generated orders (unique ids + VARIED visible
+// fields: customer, address, status, class, value) so the list spans multiple
+// pages of distinct-looking rows and the Prev/Next pager is exercised.
+// TODO(api): the real GET /api/orders returns the full paged list — drop this then.
+const GEN_NAMES = [
+  "Rohan Mehta", "Anjali Verma", "Karan Singh", "Pooja Nair", "Vivek Sharma",
+  "Sneha Iyer", "Manish Gupta", "Deepa Rao", "Aakash Jain", "Ritu Desai",
+];
+const GEN_ADDRESSES: [string, string][] = [
+  ["Salt Lake, Kolkata...700091",     "AE-22, Salt Lake Sector 1, Kolkata 700091"],
+  ["Aundh, Pune...411007",            "Flat 7, Sanewadi, Aundh, Pune 411007"],
+  ["Banjara Hills, Hyderabad...500034","Road 12, Banjara Hills, Hyderabad 500034"],
+  ["Anna Nagar, Chennai...600040",    "B-9, 2nd Ave, Anna Nagar, Chennai 600040"],
+  ["Viman Nagar, Pune...411014",      "Lane 5, Viman Nagar, Pune 411014"],
+];
+const GEN_STATUSES: OrderStatus[] = [
+  "To be Packed", "Ready", "Assigned", "Out for Delivery", "Delivered",
+  "Delivery Attempted", "RTO", "Pickup Completed",
+];
+const GEN_MONITORING: MonitoringStatus[] = ["On Time", "At Risk", "Breach"];
+const GEN_CLASSES: DispatchClass[] = ["Frozen", "Chilled", "Ambient"];
+
+export const MOCK_ORDERS: Order[] = [
+  ...BASE_ORDERS,
+  ...Array.from({ length: 30 }, (_, i) => {
+    const base = BASE_ORDERS[i % BASE_ORDERS.length];
+    const [deliveryAddress, fullAddress] = GEN_ADDRESSES[i % GEN_ADDRESSES.length];
+    const orderValue = 300 + ((i * 137) % 1900);
+    return {
+      ...base,
+      id: `#${12498 + i}`,
+      customerName: GEN_NAMES[i % GEN_NAMES.length],
+      customerPhone: `+91 90${String(10000000 + i * 31337).slice(0, 8)}`,
+      deliveryAddress,
+      fullAddress,
+      status: GEN_STATUSES[i % GEN_STATUSES.length],
+      monitoringStatus: GEN_MONITORING[i % GEN_MONITORING.length],
+      dispatchClass: GEN_CLASSES[i % GEN_CLASSES.length],
+      orderValue,
+      payment: { type: base.payment.type, amount: orderValue },
+    };
+  }),
+];
+
 // ─── Riders on Shift ──────────────────────────────────────────────────────────
 
-export const MOCK_SHIFT_RIDERS: ShiftRider[] = [
+const BASE_SHIFT_RIDERS: ShiftRider[] = [
   { id: "R01", name: "Rajesh Kumar",  phone: "+91 9034565762", initials: "RK", load: null, eta: "07:23 PM" },
   { id: "R02", name: "Suresh Yadav",  phone: "+91 9876543210", initials: "SY", load: 2,    eta: "07:23 PM" },
   { id: "R03", name: "Vikram Das",    phone: "+91 9123456780", initials: "VD", load: 1,    eta: "07:45 PM" },
@@ -278,6 +334,24 @@ export const MOCK_SHIFT_RIDERS: ShiftRider[] = [
   { id: "R08", name: "Deepak Singh",  phone: "+91 9034567891", initials: "DS", load: 4,    eta: "08:30 PM" },
   { id: "R09", name: "Ramesh Patil",  phone: "+91 9765432100", initials: "RP", load: null, eta: "08:30 PM" },
   { id: "R10", name: "Sanjay Gupta",  phone: "+91 9654321090", initials: "SG", load: 2,    eta: "08:45 PM" },
+];
+
+// Augmented with generated riders (unique ids + varied name/load/eta) so the
+// Express Hub rider panel spans multiple pages. TODO(api): GET /api/riders.
+const GEN_RIDER_ETAS = ["07:30 PM", "07:50 PM", "08:05 PM", "08:20 PM", "08:40 PM", "09:00 PM"];
+export const MOCK_SHIFT_RIDERS: ShiftRider[] = [
+  ...BASE_SHIFT_RIDERS,
+  ...Array.from({ length: 20 }, (_, i) => {
+    const name = GEN_NAMES[i % GEN_NAMES.length];
+    return {
+      id: `R${String(11 + i).padStart(2, "0")}`,
+      name,
+      phone: `+91 90${String(20000000 + i * 41719).slice(0, 8)}`,
+      initials: name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase(),
+      load: i % 3 === 0 ? null : (i % 4) + 1,
+      eta: GEN_RIDER_ETAS[i % GEN_RIDER_ETAS.length],
+    };
+  }),
 ];
 
 // ─── Eligible Riders for Assignment ──────────────────────────────────────────
@@ -305,7 +379,7 @@ export const MOCK_RIDER_ROSTER_METRICS: RiderRosterMetrics = {
   active:       510,
 };
 
-export const MOCK_RIDER_ROWS: RiderRow[] = [
+const BASE_RIDER_ROWS: RiderRow[] = [
   { id: "R-1001", name: "Rajesh Kumar",  phone: "+91 9034565762", warehouse: "Koramangala DC", lastPresentOn: "16 Jul 2026 · 09:03 PM", kycStatus: "Verified", currentStatus: "Active",      punchIn: "09:03 AM", punchOut: "-"       },
   { id: "R-1002", name: "Suresh Yadav",  phone: "+91 9876543210", warehouse: "HSR Layout DC",  lastPresentOn: "16 Jul 2026 · 08:41 PM", kycStatus: "Verified", currentStatus: "Active",      punchIn: "08:41 AM", punchOut: "17:05 PM" },
   { id: "R-1003", name: "Vikram Das",    phone: "+91 9123456780", warehouse: "Indiranagar DC", lastPresentOn: "15 Jul 2026 · 07:12 PM", kycStatus: "Pending",  currentStatus: "Inactive",    punchIn: "07:12 AM", punchOut: "17:05 PM" },
@@ -316,6 +390,31 @@ export const MOCK_RIDER_ROWS: RiderRow[] = [
   { id: "R-1008", name: "Deepak Singh",  phone: "+91 9034567891", warehouse: "Whitefield DC",  lastPresentOn: "16 Jul 2026 · 07:48 PM", kycStatus: "Pending",  currentStatus: "Not Present", punchIn: "-",        punchOut: "-"        },
   { id: "R-1009", name: "Ramesh Patil",  phone: "+91 9765432100", warehouse: "Koramangala DC", lastPresentOn: "16 Jul 2026 · 09:11 PM", kycStatus: "Verified", currentStatus: "Active",      punchIn: "09:11 AM", punchOut: "-"        },
   { id: "R-1010", name: "Sanjay Gupta",  phone: "+91 9654321090", warehouse: "HSR Layout DC",  lastPresentOn: "13 Jul 2026 · 04:15 PM", kycStatus: "Verified", currentStatus: "Inactive",    punchIn: "04:15 AM", punchOut: "17:05 PM" },
+];
+
+// Augmented with generated rows (unique ids + varied warehouse/kyc/status) so the
+// roster spans multiple pages. fetchRiderDetail also resolves these ids, so a
+// generated rider's detail page works too. TODO(api): GET /api/riders/roster.
+const GEN_WAREHOUSES = ["Koramangala DC", "HSR Layout DC", "Indiranagar DC", "Whitefield DC"];
+const GEN_KYC: KycStatus[] = ["Verified", "Pending", "Rejected"];
+const GEN_PRESENCE: RiderPresenceStatus[] = ["Active", "Inactive", "Not Present"];
+export const MOCK_RIDER_ROWS: RiderRow[] = [
+  ...BASE_RIDER_ROWS,
+  ...Array.from({ length: 30 }, (_, i) => {
+    const name = GEN_NAMES[i % GEN_NAMES.length];
+    const present = GEN_PRESENCE[i % GEN_PRESENCE.length];
+    return {
+      id: `R-${1011 + i}`,
+      name,
+      phone: `+91 90${String(30000000 + i * 27361).slice(0, 8)}`,
+      warehouse: GEN_WAREHOUSES[i % GEN_WAREHOUSES.length],
+      lastPresentOn: `${10 + (i % 7)} Jul 2026 · 0${1 + (i % 9)}:${String(10 + (i % 50)).padStart(2, "0")} PM`,
+      kycStatus: GEN_KYC[i % GEN_KYC.length],
+      currentStatus: present,
+      punchIn: present === "Not Present" ? "-" : `0${1 + (i % 9)}:${String(10 + (i % 50)).padStart(2, "0")} AM`,
+      punchOut: present === "Active" ? "-" : "17:05 PM",
+    };
+  }),
 ];
 
 // ─── Rider Detail / Port View (spec §5.5) ─────────────────────────────────────
@@ -364,13 +463,13 @@ export const MOCK_RIDER_DETAIL: RiderDetail = {
 
 export const MOCK_DISPATCH_SETTINGS: DispatchSettings = {
   dispatchEnabled:          true,
-  breachThresholdPct:       20,
-  secondBreachThresholdPct: 40,
-  autoAssignTimeoutPct:     40,
+  breachThresholdPct:       NaN,  // empty by default — user fills in
+  secondBreachThresholdPct: NaN,
+  autoAssignTimeoutPct:     NaN,
   otpEnabled:               true,
-  valueBasedOtpAmount:      500,
+  valueBasedOtpAmount:      NaN,
   geofenceEnabled:          true,
-  geofenceRadiusMeters:     500,
+  geofenceRadiusMeters:     NaN,
 };
 
 // ─── Attendance draft (spec §5.6) ─────────────────────────────────────────────
@@ -406,7 +505,7 @@ export async function fetchRiderRosterMetrics(): Promise<RiderRosterMetrics> {
 /** GET /api/riders/roster?{RiderRosterFilters as URLSearchParams} */
 export async function fetchRiderRoster(
   f: RiderRosterFilters = { rider: "", phone: "", warehouse: "", lastDate: "", onboarding: "", status: "", page: 1, pageSize: 10 }
-): Promise<{ rows: RiderRow[]; totalCount: number }> {
+): Promise<RosterResponse> {
   // TODO(api): const res = await fetch(`/api/riders/roster?${new URLSearchParams(...)}`); return res.json();
   let rows = [...MOCK_RIDER_ROWS];
   if (f.rider)     rows = rows.filter(r => r.name.toLowerCase().includes(f.rider.toLowerCase()));
@@ -476,4 +575,68 @@ export async function saveDispatchSettings(settings: DispatchSettings): Promise<
 export async function signIn(form: SignInForm): Promise<{ ok: boolean }> {
   // TODO(api): const res = await fetch("/api/auth/signin", { method: "POST", body: JSON.stringify(form) }); return res.json();
   return { ok: Boolean(form.email && form.password) };
+}
+
+// ─── Express Hub accessors (moved here from dashboard/page.tsx so ALL mock impls
+//     live in one place; the public service layer in src/lib/services.ts wraps them). ──
+
+/** Tab → allowed OrderStatus values (the real API resolves this server-side). */
+const TAB_STATUSES: Record<OrderTab, OrderStatus[]> = {
+  Packing:       ["To be Packed"],
+  "To Assign":   ["Ready"],
+  "In Progress": ["Assigned", "Out for Delivery", "Delivery Attempted"],
+  Done:          ["Delivered", "RTO", "Pickup Completed"],
+  All:           [],
+};
+
+/** GET /api/dashboard/metrics */
+export async function fetchMetrics(): Promise<DashboardMetrics> {
+  // TODO(api): const res = await fetch("/api/dashboard/metrics"); return res.json();
+  return MOCK_METRICS;
+}
+
+/** GET /api/orders?{OrderFilters as URLSearchParams} */
+export async function fetchOrders(f: OrderFilters): Promise<OrdersResponse> {
+  // TODO(api): const res = await fetch(`/api/orders?${new URLSearchParams(...)}`); return res.json();
+  let rows = [...MOCK_ORDERS];
+  if (f.orderId)        rows = rows.filter(o => o.id.toLowerCase().includes(f.orderId.toLowerCase()));
+  if (f.address)        rows = rows.filter(o => o.deliveryAddress.toLowerCase().includes(f.address.toLowerCase()));
+  if (f.rider)          rows = rows.filter(o => o.rider?.name.toLowerCase().includes(f.rider.toLowerCase()) ?? false);
+  if (f.status)         rows = rows.filter(o => o.status === f.status);
+  if (f.orderClass)     rows = rows.filter(o => o.dispatchClass === f.orderClass);
+  if (f.paymentSearch)  rows = rows.filter(o => o.payment.type.toLowerCase().includes(f.paymentSearch.toLowerCase()) || String(o.payment.amount).includes(f.paymentSearch));
+  if (f.timelineStatus) rows = rows.filter(o => o.monitoringStatus === f.timelineStatus);
+  if (f.tab !== "All") {
+    const allowed = TAB_STATUSES[f.tab];
+    rows = rows.filter(o => allowed.includes(o.status));
+  }
+  const totalCount = rows.length;
+  const start = (f.page - 1) * f.pageSize;
+  return { orders: rows.slice(start, start + f.pageSize), totalCount, tabCounts: MOCK_TAB_COUNTS };
+}
+
+/** GET /api/riders?shiftStatus={tab} (the §5.1 right-panel shift roster). */
+export async function fetchShiftRiders(status: RiderShiftTab): Promise<RidersResponse> {
+  // TODO(api): const res = await fetch(`/api/riders?shiftStatus=${encodeURIComponent(status)}`); return res.json();
+  void status; // mock returns the same shift roster for every tab
+  return { riders: MOCK_SHIFT_RIDERS, totalCount: MOCK_SHIFT_RIDERS.length, tabCounts: MOCK_RIDER_COUNTS };
+}
+
+/** Online-rider shift counts for the sidebar footer (In Store / Busy / Returning). */
+export async function fetchRiderShiftCounts(): Promise<RiderTabCounts> {
+  // TODO(api): these ride along with GET /api/riders (response.tabCounts).
+  return MOCK_RIDER_COUNTS;
+}
+
+/** GET /api/orders/:id — null on unknown id (404 contract). */
+export async function fetchOrderById(id: string): Promise<Order | null> {
+  // TODO(api): const res = await fetch(`/api/orders/${encodeURIComponent(id)}`); return res.ok ? res.json() : null;
+  return MOCK_ORDERS.find((o) => o.id === id) ?? null;
+}
+
+/** POST /api/orders/:id/reassign — assign a new rider to an order. */
+export async function reassignOrderRider(orderId: string, riderId: string): Promise<{ ok: true }> {
+  // TODO(api): await fetch(`/api/orders/${orderId}/reassign`, { method: "POST", body: JSON.stringify({ riderId }) });
+  void orderId; void riderId;
+  return { ok: true };
 }

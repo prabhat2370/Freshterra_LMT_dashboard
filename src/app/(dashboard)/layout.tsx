@@ -18,21 +18,20 @@
 
 import { AppSidebar } from "@/components/dashboard/shell/AppSidebar";
 import { Toaster } from "@/components/ui/sonner";
-import { MOCK_RIDER_COUNTS } from "@/lib/dashboard-mock";
+import { fetchRiderShiftCounts } from "@/lib/services";
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  // §5.2 expanded-sidebar bottom slot. The Express Hub sidebar shows online-rider
-  // stats; sourced from the canonical rider counts (In-Store / En Route map onto
-  // the In Store / Busy shift buckets — the only live counts the data layer
-  // exposes; total = their sum). Data via dashboard-mock accessor, no inline copy.
+  // §5.2 expanded-sidebar bottom slot. Online-rider stats from the service layer
+  // (In-Store / En Route map onto the In Store / Busy shift buckets; total = sum).
+  const counts = await fetchRiderShiftCounts();
   const onlineRiders = {
-    totalOnline: MOCK_RIDER_COUNTS.inStore + MOCK_RIDER_COUNTS.busy,
-    inStore: MOCK_RIDER_COUNTS.inStore,
-    enRoute: MOCK_RIDER_COUNTS.busy,
+    totalOnline: counts.inStore + counts.busy,
+    inStore: counts.inStore,
+    enRoute: counts.busy,
   };
 
   return (

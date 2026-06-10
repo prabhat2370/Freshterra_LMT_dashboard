@@ -27,18 +27,8 @@ import { StatusBadge } from "@/components/dashboard/status-badge";
 import { OrderActions } from "./order-actions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { MOCK_ORDERS } from "@/lib/dashboard-mock";
+import { fetchOrderById } from "@/lib/services";
 import type { Order } from "@/types/dashboard";
-
-// Order ids may contain '#'/spaces → the route segment is encoded. Decode and
-// validate against the canonical mock; unknown → notFound() (spec HARD req).
-// Mirrors the fetch* service pattern (§6) so swapping mock→GET /api/orders/:id
-// later is a one-line body change.
-async function fetchOrderById(id: string): Promise<Order | null> {
-  // TODO(api): const res = await fetch(`/api/orders/${encodeURIComponent(id)}`);
-  //            return res.ok ? res.json() : null;
-  return MOCK_ORDERS.find((o) => o.id === id) ?? null;
-}
 
 // Next.js 16 App Router: dynamic route params are a Promise.
 interface OrderDetailsPageProps {
@@ -82,9 +72,13 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
       <main className="min-h-0 flex-1 overflow-auto bg-grey-100 px-6 pt-4 pb-6">
         {/* Two-column body (§5.2). Single-column stack below the design's 1440px
             desktop target (OQ-8 responsive undesigned → graceful stack). */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[931px_1fr]">
+        {/* Right column is FIXED (371.34px, the banner/Actions/Timeline width);
+            the left column flexes and COMPRESSES (minmax(0,1fr)) so the right
+            dashboard stays put instead of being pushed off-screen — same model as
+            the Deliveries page (fixed Riders panel + compressing Orders). */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_371.34px]">
         {/* ── LEFT COLUMN ─────────────────────────────────────────────────── */}
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           {/* Customer Details (§5.2: Name / Number / Location — 3 cols, 289.22px each, 16px gap). */}
           <Card className="h-[113px] rounded-[length:var(--radius-panel)] p-4 pb-8 shadow-none">
             <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">
@@ -322,26 +316,6 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
 
 // ─── Local composites (Order-details only; not shared primitives) ────────────
 
-/** InfoFieldGrid (§3, used by §5.2): small grey label over bold value. */
-function InfoGrid({
-  fields,
-}: {
-  fields: { label: string; value: string }[];
-}) {
-  return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-      {fields.map(({ label, value }) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">{label}</dt>
-          <dd className="mt-1 break-words text-[12px] font-bold leading-[16px] tracking-[0%] text-black">
-            {value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 /**
  * OrderTimeline (§3 OrderTimeline composite, §5.2): vertical dot connector.
  * Filled green dots for recorded events; a trailing hollow dot represents the
@@ -351,7 +325,6 @@ function OrderTimeline({ order }: { order: Order }) {
   return (
     <ol className="relative" role="list">
       {order.timeline.map((evt, i) => {
-        const isLast = i === order.timeline.length - 1;
         return (
           <li key={`${evt.event}-${i}`} className="flex gap-3 pb-4 last:pb-0">
             {/* Dot */}

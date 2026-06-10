@@ -28,17 +28,11 @@ import { Star } from "lucide-react";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { fetchRiderDetail } from "@/lib/dashboard-mock";
-import type { RiderDetail } from "@/types/dashboard";
+import { fetchRiderDetail } from "@/lib/services";
 import { PortView } from "./port-view";
 
-// Mirrors the fetch* service pattern (§6): the mock returns a single canned
-// profile and never rejects, so a "not found" is modelled by guarding on a
-// missing/blank id. Swapping mock → GET /api/riders/:id (returning null on 404)
-// is a one-line body change.
-async function fetchRiderDetailOrNull(id: string): Promise<RiderDetail | null> {
-  // TODO(api): const res = await fetch(`/api/riders/${encodeURIComponent(id)}`);
-  //            return res.ok ? res.json() : null;
+// Guard blank ids before hitting the service (which returns null on 404).
+async function fetchRiderDetailOrNull(id: string) {
   if (!id.trim()) return null;
   return fetchRiderDetail(id);
 }
