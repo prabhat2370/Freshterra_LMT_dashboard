@@ -1,28 +1,80 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Backend endpoint paths — the single source of truth for routes.
-// Edit here if your API uses different paths; nothing else needs to change.
-// Paths are relative to NEXT_PUBLIC_API_BASE_URL (see ./client).
+//
+// These are the LM-dashboard endpoints from the API doc (§4 screen→API map / §5
+// contracts), called through the consumer-bff. Paths are relative to
+// NEXT_PUBLIC_API_BASE_URL (= https://api.stage.freshterra.in). Grouped by the
+// screen that uses them; section refs (§) point at the doc.
+//
+// Verified against the live OpenAPI (api.stage.freshterra.in/docs-json). Three
+// endpoints in the doc's "2026-06-10" section are NOT on stage yet — marked
+// (🆕 not-on-stage); keep them here so wiring is ready when they deploy.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const ENDPOINTS = {
-  // Deliveries / Express Hub (§5.1)
-  dashboardMetrics: "/api/dashboard/metrics",
-  orders:           "/api/orders",
-  orderById:        (id: string) => `/api/orders/${encodeURIComponent(id)}`,
-  orderLogs:        (id: string) => `/api/orders/${encodeURIComponent(id)}/logs`,
-  orderReassign:    (id: string) => `/api/orders/${encodeURIComponent(id)}/reassign`,
+  // ── Auth (§4.1) — auth-service via BFF ──────────────────────────────────────
+  authLogin:   "/api/v1/auth/lm/login",     // POST { email, password, deviceId }
+  authRefresh: "/api/v1/auth/refresh",       // POST { refreshToken }
+  authLogout:  "/api/v1/auth/logout",        // POST
 
-  // Riders — shift panel, eligible list, roster, profile (§5.1 / §5.4 / §5.5)
-  riders:             "/api/riders",
-  ridersEligible:     "/api/riders/eligible",
-  riderRoster:        "/api/riders/roster",
-  riderRosterMetrics: "/api/riders/roster/metrics",
-  riderById:          (id: string) => `/api/riders/${encodeURIComponent(id)}`,
-  riderAttendance:    (id: string) => `/api/riders/${encodeURIComponent(id)}/attendance`,
+  // ── Deliveries board (§4.2) ─────────────────────────────────────────────────
+  shipments:           "/api/v1/admin-dispatch/shipments",                                    // GET ?tab,store_id,page,page_size[,q,delivery_address,rider_id,state 🆕]
+  autoAllocation:      (storeId: string) => `/api/v1/admin-dispatch/auto-allocation/${encodeURIComponent(storeId)}`, // PATCH { enabled }
+  storePresence:       (storeId: string) => `/api/v1/admin-dispatch/stores/${encodeURIComponent(storeId)}/presence`,  // GET (riders panel + Load)
+  syncFailures:        "/api/v1/admin-dispatch/sync-failures",                                 // GET
+  syncFailureRetry:    (saleorOrderId: string) => `/api/v1/admin-dispatch/sync-failures/${encodeURIComponent(saleorOrderId)}/retry`, // POST
+  breachesTier1:       "/api/v1/admin-dispatch/breaches/tier1",                                // GET
+  breachesTier2:       "/api/v1/admin-dispatch/breaches/tier2",                                // GET
+  breachTier1Dismiss:  (eventId: string) => `/api/v1/admin-dispatch/breaches/tier1/${encodeURIComponent(eventId)}/dismiss`, // POST { note? }
+  breachTier2Dismiss:  (eventId: string) => `/api/v1/admin-dispatch/breaches/tier2/${encodeURIComponent(eventId)}/dismiss`, // POST { note? }
 
-  // Settings (§5.7)
-  settings: "/api/settings",
+  // ── Order details (§4.3) ────────────────────────────────────────────────────
+  dispatchQueue:        (storeId: string) => `/api/v1/admin-lm/stores/${encodeURIComponent(storeId)}/dispatch-queue`,        // GET
+  shipmentLogs:         (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}/logs`,   // GET (Order Timeline / Detail Log)
+  ridersAvailable:      "/api/v1/admin-dispatch/riders/available",                              // GET ?storeId (assign dropdown)
+  shipmentAssign:       (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}/assign`, // POST { rider_id }
+  shipmentOverride:     (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}/override`, // POST { rider_id, reason_code, reason_comment? }
+  shipmentTransition:   (id: string) => `/api/v1/admin-lm/shipments/${encodeURIComponent(id)}/transition`,                   // GET allowed / POST { to_state, reason? }
+  shipmentDeliveryNote: (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}/delivery-note`, // POST { note }
+  maskedCalls:          (saleorOrderId: string) => `/api/v1/admin-lm/orders/${encodeURIComponent(saleorOrderId)}/masked-calls`, // GET
 
-  // Auth (§5.9 — mock-only today)
-  signIn: "/api/auth/signin",
+  // ── Riders management directory (§4.4) ──────────────────────────────────────
+  riders:                 "/api/v1/admin-dispatch/riders",                                      // GET ?store_id,kyc_status,status,q,suspended,page,pageSize[,present_on 🆕]
+  riderSuspend:           (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/suspend`,             // POST { reason, note? }
+  riderReinstate:         (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/reinstate`,          // POST { note? }
+  riderSuspensionHistory: (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/suspension-history`, // GET ?page,pageSize
+  riderAssignToStore:     (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/assign-to-store`,    // POST { store_id, reason? }
+  riderReturnHome:        (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/return-home`,        // POST
+  riderForceReset:        (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/force-reset`,        // POST { reason }
+
+  // ── User details / rider profile (§4.5) ─────────────────────────────────────
+  riderSupportContext: (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/support-context`,       // GET (profile + recent events)
+  riderAttendance:     (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/attendance`,            // GET ?from,to,page,page_size
+  riderShipments:      (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/shipments`,             // GET 🆕 not-on-stage (rider order history)
+  riderEvents:         (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/events`,                // GET ?type,from,to,page,page_size
+  storeAttendance:     (storeId: string) => `/api/v1/admin-dispatch/stores/${encodeURIComponent(storeId)}/attendance`,  // GET ?date (rollup)
+  qrSessionIssue:      (riderId: string) => `/api/v1/admin-dispatch/qr-sessions/riders/${encodeURIComponent(riderId)}`, // POST { store_id, valid_until? }
+  qrSessionConfirm:    (qrToken: string) => `/api/v1/admin-dispatch/qr-sessions/${encodeURIComponent(qrToken)}/confirm`, // POST
+  qrSessionOverride:   (qrSessionId: string) => `/api/v1/admin-dispatch/qr-sessions/${encodeURIComponent(qrSessionId)}/override`, // POST { reason } (Mark Attendance)
+  riderApproveKyc:     (id: string) => `/api/v1/admin-lm/riders/${encodeURIComponent(id)}/approve-kyc`,                  // POST
+  riderKycVerify:      (id: string, docType: string) => `/api/v1/admin-lm/riders/${encodeURIComponent(id)}/kyc/${encodeURIComponent(docType)}/verify`, // POST
+  riderKycReject:      (id: string, docType: string) => `/api/v1/admin-lm/riders/${encodeURIComponent(id)}/kyc/${encodeURIComponent(docType)}/reject`, // POST { reason }
+
+  // ── Settings (§4.6) ─────────────────────────────────────────────────────────
+  capacityTable:        "/api/v1/admin-dispatch/capacity-table",                                                          // GET
+  capacityTableStore:   (storeId: string) => `/api/v1/admin-dispatch/capacity-table/${encodeURIComponent(storeId)}`,      // PATCH { max_concurrent_deliveries?, breach_threshold_pct? }
+  capacityTableRebuild: (storeId: string) => `/api/v1/admin-dispatch/capacity-table/${encodeURIComponent(storeId)}/rebuild`, // POST { confirm: "REBUILD" }
+  config:               "/api/v1/admin-dispatch/config",                                                                  // GET
+  configKey:            (configKey: string) => `/api/v1/admin-dispatch/config/${encodeURIComponent(configKey)}`,          // PATCH { store_id?, config_value }
+  configKeyHistory:     (configKey: string) => `/api/v1/admin-dispatch/config/${encodeURIComponent(configKey)}/history`,  // GET
+  reasonCodes:          "/api/v1/admin-lm/reason-codes",                                                                  // GET ?category / POST { slug, label, category }
+
+  // ── Shipment timeline / promise / audit (§5.6) ──────────────────────────────
+  promiseEvents:       "/api/v1/admin-dispatch/promise-events",                                                          // GET
+  orderPromiseHistory: (saleorOrderId: string) => `/api/v1/admin-dispatch/orders/${encodeURIComponent(saleorOrderId)}/promise-history`, // GET
+  dispatchAudit:       (storeId: string) => `/api/v1/admin-lm/stores/${encodeURIComponent(storeId)}/dispatch-audit`,     // GET ?page,pageSize
+
+  // ── Reports (§5.8) ──────────────────────────────────────────────────────────
+  reportOverrideFrequency: "/api/v1/admin-dispatch/reports/override-frequency", // GET
+  reportFailedDelivery:    "/api/v1/admin-dispatch/reports/failed-delivery",    // GET
 } as const;

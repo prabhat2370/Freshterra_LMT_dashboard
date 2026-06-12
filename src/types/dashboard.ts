@@ -79,6 +79,139 @@ export interface AssignedRider {
   phone: string;
 }
 
+// ─── Order/Deliveries actions (doc §5.1, §5.6, §5.7, §5.2) ────────────────────
+
+/** GET /admin-lm/shipments/:id/transition — allowed manual transitions (§5.1). */
+export interface OrderTransitionInfo {
+  currentState:       string;   // raw API state, e.g. "PICKED"
+  allowedTransitions: string[]; // raw API states, e.g. ["EN_ROUTE","FAILED","RTO"]
+}
+
+/** GET /admin-lm/orders/:id/masked-calls — per-order masked-call audit (§5.6).
+ *  Phone numbers are server-redacted to the last 4 digits. */
+export interface MaskedCall {
+  id:                  string;
+  orderId:             string;        // saleor_order_id
+  riderId:             string | null;
+  customerPhoneMasked: string;
+  riderPhoneMasked:    string;
+  createdAt:           string;        // display string (IST)
+  expiresAt:           string;        // display string (IST)
+}
+
+/** GET /admin-dispatch/sync-failures — ERP sync-failure banner rows (§5.7). */
+export interface SyncFailure {
+  id:        string;
+  orderId:   string;   // saleorOrderId
+  endpoint:  string;
+  attempts:  number;
+  lastError: string;
+  createdAt: string;   // display string (IST)
+}
+
+/** GET /admin-dispatch/riders/:id/events — rider event stream (§5.3).
+ *  Login / break / assignment / breach events, newest first. */
+export interface RiderEvent {
+  id:         string;
+  type:       string;                     // event_type, e.g. "LOGIN", "BREAK_START"
+  storeId:    string;
+  occurredAt: string;                     // display string (IST)
+  metadata?:  Record<string, unknown>;    // freeform per event_type
+}
+
+/** GET /admin-dispatch/stores/:id/attendance — per-store attendance rollup (§5.3). */
+export interface StoreAttendanceRow {
+  riderId:       string;
+  riderCode:     string;
+  name:          string;
+  present:       boolean;
+  firstLoginAt:  string;   // display time (IST)
+  lastLogoutAt:  string;   // display time (IST)
+  workedMinutes: number;
+  breakMinutes:  number;
+  netMinutes:    number;
+}
+
+// ─── Settings reads (doc §5.9) ───────────────────────────────────────────────
+
+/** GET /admin-dispatch/capacity-table — one row per store (§5.9). */
+export interface StoreCapacity {
+  storeId:                 string;
+  maxConcurrentDeliveries: number;
+  currentActiveCount:      number;
+  breachThresholdPct:      number;
+  breachTriggeredAt:       string | null;  // display (IST) or null
+  autoAllocationEnabled:   boolean;
+  lastRebuiltAt:           string | null;  // display (IST) or null
+  lastRebuiltBy:           string | null;
+}
+
+/** GET /admin-dispatch/config[/:key/history] — one config version row (§5.9). */
+export interface ConfigVersion {
+  id:          string;
+  configKey:   string;
+  configValue: unknown;
+  scope:       string | null;
+  storeId:     string | null;
+  actorUserId: string | null;
+  isCurrent:   boolean;
+  changedAt:   string;   // display (IST)
+}
+
+/** GET /admin-lm/reason-codes — one reason code (§5.9). */
+export interface ReasonCode {
+  slug:       string;
+  label:      string;
+  category:   string;    // "assignment_override" | "rto" | "failure"
+  isActive:   boolean;
+  createdAt?: string;    // display (IST)
+  updatedAt?: string;    // display (IST)
+}
+
+// ─── Promise / audit / reports (doc §5.6, §5.8) ──────────────────────────────
+
+/** GET /admin-dispatch/promise-events|orders/:id/promise-history — ETA change
+ *  log row (§5.6). breachIndicator type is unconfirmed by the doc → coerced bool. */
+export interface PromiseEvent {
+  id:              string;
+  orderId:         string;        // saleorOrderId
+  fulfillmentId:   string | null;
+  storeId:         string;
+  eventType:       string;
+  priorEta:        string;        // display (IST) or "—"
+  newEta:          string;        // display (IST) or "—"
+  breachIndicator: boolean;
+  occurredAt:      string;        // display (IST)
+  metadata?:       Record<string, unknown>;
+}
+
+/** GET /admin-lm/stores/:id/dispatch-audit — audit row (§5.6). */
+export interface DispatchAuditRow {
+  id:          string;
+  storeId:     string;
+  orderId:     string;            // saleorOrderId
+  actorUserId: string | null;
+  action:      string;
+  occurredAt:  string;            // display (IST)
+}
+
+/** GET /admin-dispatch/reports/override-frequency — aggregated row (§5.8). */
+export interface OverrideFrequencyRow {
+  action: string;
+  count:  number;                 // from _count._all
+}
+
+/** GET /admin-dispatch/reports/failed-delivery — failed/RTO shipment row (§5.8). */
+export interface FailedDeliveryRow {
+  id:        string;
+  orderId:   string;              // saleorOrderId
+  storeId:   string;
+  state:     string;              // "FAILED" | "RTO"
+  failedAt:  string | null;       // display (IST)
+  rtoAt:     string | null;       // display (IST)
+  updatedAt: string;              // display (IST)
+}
+
 /** GET /api/orders  →  Order[] */
 export interface Order {
   id:               string;   // e.g. "#12456"
@@ -255,7 +388,8 @@ export interface RiderAttendanceRecord {
 
 /** GET /api/riders/:id  →  RiderDetail (Port View profile) */
 export interface RiderDetail {
-  id:               string;   // "R-1001"
+  id:               string;   // display code, e.g. "R-1001" / "RDR-AE9AB99EED"
+  uuid?:            string;   // backend uuid (API key for qr-session/attendance writes)
   name:             string;
   initials:         string;
   phone:            string;
@@ -306,6 +440,23 @@ export interface DispatchSettings {
   geofenceEnabled:          boolean;  // §5.7 Section C toggle
   geofenceRadiusMeters:     number;   // 500 (suffix "meters")
 }
+
+/**
+ * Baseline used to render the Settings form when the role-gated config read isn't
+ * available (a dispatcher 403s on /config). These are the documented §5.7 default
+ * values — NOT live data; the form overlays whatever live values are readable and
+ * the real permission error surfaces only on Save.
+ */
+export const DEFAULT_DISPATCH_SETTINGS: DispatchSettings = {
+  dispatchEnabled:          true,
+  breachThresholdPct:       20,
+  secondBreachThresholdPct: 40,
+  autoAssignTimeoutPct:     40,
+  otpEnabled:               true,
+  valueBasedOtpAmount:      500,
+  geofenceEnabled:          true,
+  geofenceRadiusMeters:     500,
+};
 
 // ─── Sign in (spec §5.9) — NEW (mock-only, no real auth — §9 Q10) ─────────────
 

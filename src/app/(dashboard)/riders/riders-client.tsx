@@ -69,6 +69,7 @@ export function RidersClient() {
   const [rows, setRows] = React.useState<RiderRow[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
   const [filters, setFilters] = React.useState<RiderRosterFilters>(
     DEFAULT_RIDER_FILTERS,
   );
@@ -95,15 +96,25 @@ export function RidersClient() {
   );
 
   React.useEffect(() => {
-    fetchRiderRosterMetrics().then(setMetrics);
+    // Metrics are non-critical chrome — swallow errors so a failure here never
+    // takes down the page (leaves the "—" placeholders).
+    fetchRiderRosterMetrics().then(setMetrics).catch(() => setMetrics(null));
   }, []);
 
   React.useEffect(() => {
     setLoading(true);
+    setError(null);
     fetchRiderRoster(filters)
       .then(({ rows, totalCount }) => {
         setRows(rows);
         setTotalCount(totalCount);
+      })
+      .catch((e) => {
+        // Don't let an API failure (down backend, expired session, …) crash the
+        // page — surface it as an inline empty/error state instead.
+        setRows([]);
+        setTotalCount(0);
+        setError(e?.message || "Couldn't load riders. Please try again.");
       })
       .finally(() => setLoading(false));
   }, [filters]);
@@ -281,7 +292,7 @@ export function RidersClient() {
               stickyHeader
               filterRow={filterRow}
               loading={loading}
-              emptySlot="No riders found."
+              emptySlot={error ?? "No riders found."}
               ariaLabel="Rider roster"
               shrinkToFit
             />

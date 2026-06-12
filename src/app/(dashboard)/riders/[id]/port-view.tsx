@@ -475,7 +475,9 @@ export function PortView({ rider }: { rider: RiderDetail }) {
       <UpdateAttendanceDrawer
         open={attendanceOpen}
         onOpenChange={setAttendanceOpen}
-        riderId={rider.id}
+        // qr-session/attendance writes key on the backend uuid, not the display
+        // code; fall back to id for mock data (which has no separate uuid).
+        riderId={rider.uuid ?? rider.id}
         riderName={rider.name}
       />
     </main>

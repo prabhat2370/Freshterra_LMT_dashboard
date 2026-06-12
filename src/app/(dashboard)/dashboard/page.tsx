@@ -102,14 +102,21 @@ export default function DashboardPage() {
   const [ridersData,    setRidersData]    = useState<RidersResponse   | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(true);
 
-  useEffect(() => { fetchMetrics().then(setMetrics); }, []);
+  // All fetches .catch() so a down backend / expired session degrades to empty
+  // state instead of crashing the page with an unhandled rejection.
+  useEffect(() => { fetchMetrics().then(setMetrics).catch(() => setMetrics(null)); }, []);
 
   useEffect(() => {
     setOrdersLoading(true);
-    fetchOrders(filters).then(setOrdersData).finally(() => setOrdersLoading(false));
+    fetchOrders(filters)
+      .then(setOrdersData)
+      .catch(() => setOrdersData(null))
+      .finally(() => setOrdersLoading(false));
   }, [filters]);
 
-  useEffect(() => { fetchShiftRiders(activeRiderTab).then(setRidersData); }, [activeRiderTab]);
+  useEffect(() => {
+    fetchShiftRiders(activeRiderTab).then(setRidersData).catch(() => setRidersData(null));
+  }, [activeRiderTab]);
 
   // Reset the rider-panel pager when the tab or its filters change (so a stale
   // page never leaves the list empty) — mirrors the orders table's page reset.
@@ -290,7 +297,9 @@ export default function DashboardPage() {
         variant="page"
         title="Deliveries"
         location={{ address: "5th Block, Koramangala, near Jyoti Niva...122002" }}
-        onLogout={() => router.push("/signin")}
+        // ?logout=1 marks this as a logout boundary so /signin clears the session
+        // (vs. bouncing an already-authenticated visitor straight to /dashboard).
+        onLogout={() => router.push("/signin?logout=1")}
       />
 
       {/* Body — two cards side by side over the grey-100 page bg (§5.1). */}

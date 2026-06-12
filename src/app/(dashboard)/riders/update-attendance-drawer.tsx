@@ -354,6 +354,12 @@ export function UpdateAttendanceDrawer({
       onUpdated?.(draft);
       toast.success(`Attendance updated for ${riderName}`);
       onOpenChange(false);
+    } catch (e) {
+      // Surface the failure (e.g. 403 for non-manager roles) instead of crashing
+      // or falsely reporting success; keep the drawer open so the user can retry.
+      toast.error(
+        e instanceof Error ? e.message : "Couldn't update attendance. Please try again.",
+      );
     } finally {
       setSubmitting(false);
     }

@@ -29,12 +29,20 @@ import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { fetchRiderDetail } from "@/lib/services";
+import { ApiError } from "@/lib/api/client";
 import { PortView } from "./port-view";
 
-// Guard blank ids before hitting the service (which returns null on 404).
+// Guard blank ids before hitting the service. A genuine 404 (rider not found)
+// → null → notFound(); any other failure (down backend / 403) is rethrown so
+// the (dashboard) error boundary shows a retry screen rather than a 404.
 async function fetchRiderDetailOrNull(id: string) {
   if (!id.trim()) return null;
-  return fetchRiderDetail(id);
+  try {
+    return await fetchRiderDetail(id);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
 }
 
 // Next.js 16 App Router: dynamic route params are a Promise.
@@ -90,7 +98,9 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
         // (OQ-10, no real session to clear).
         onLogout={async () => {
           "use server";
-          redirect("/signin");
+          // Server action can't clear the client session, so flag the boundary;
+          // /signin sees ?logout=1 and clears it on mount (E + C-26).
+          redirect("/signin?logout=1");
         }}
       />
 

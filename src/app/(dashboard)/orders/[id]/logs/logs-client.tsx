@@ -45,9 +45,9 @@ export function LogsClient({ orderId, logs }: LogsClientProps) {
         variant="detail"
         title="Order Logs"
         backHref={`/orders/${encodeURIComponent(orderId)}`}
-        // Matches the built Express Hub logout target (/sign-in); no real auth
-        // (OQ-10 — mock-only). Wired per §5.8 "onLogout wired".
-        onLogout={() => router.push("/signin")}
+        // ?logout=1 marks this as a logout boundary so /signin clears the session
+        // (vs. bouncing an already-authenticated visitor straight to /dashboard).
+        onLogout={() => router.push("/signin?logout=1")}
       />
 
       {/* Scrollable body (the layout's main column is overflow-hidden). */}

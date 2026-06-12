@@ -17,6 +17,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { AppSidebar } from "@/components/dashboard/shell/AppSidebar";
+import { AuthGate } from "@/components/auth/auth-gate";
 import { Toaster } from "@/components/ui/sonner";
 import { fetchRiderShiftCounts } from "@/lib/services";
 
@@ -36,6 +37,8 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-grey-100">
+      {/* Redirects to /signin when unauthenticated (live mode only). */}
+      <AuthGate />
       <AppSidebar onlineRiders={onlineRiders} />
 
       {/* Main column — each page supplies its own TopBar + body. */}

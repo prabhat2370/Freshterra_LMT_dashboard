@@ -7,6 +7,7 @@
 // renders everything else; only this card needs client state.
 
 import * as React from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
@@ -25,10 +26,19 @@ export function OrderActions({ orderId, riderName }: OrderActionsProps) {
   // (visible state change beyond the toast, §5.3 CONSTRAINTS).
   const [assignedTo, setAssignedTo] = React.useState<string | null>(riderName);
 
-  const handleReassigned = (rider: EligibleRider) => {
-    setAssignedTo(rider.name);
-    // Persist via the service layer (mock no-op until the backend is wired).
-    void reassignOrderRider(orderId, rider.id);
+  const handleReassigned = async (rider: EligibleRider) => {
+    const previous = assignedTo;
+    setAssignedTo(rider.name); // optimistic
+    try {
+      await reassignOrderRider(orderId, rider.id);
+    } catch (e) {
+      // Persistence failed — revert the optimistic UI and tell the user, rather
+      // than leaving a wrong "Reassigned to …" state or crashing on the rejection.
+      setAssignedTo(previous);
+      toast.error(
+        e instanceof Error ? e.message : "Couldn't reassign the rider. Please try again.",
+      );
+    }
   };
 
   return (

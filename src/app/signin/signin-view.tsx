@@ -18,49 +18,142 @@
 // by default → recolored brand green via a token className.
 //
 // a11y: labeled inputs (htmlFor/id), autocomplete attrs (email / current-password),
-// type="submit" button inside a <form> with onSubmit (Enter submits).
+// type="submit" button inside a <form> with onSubmit (Enter submits). Invalid
+// fields carry aria-invalid + aria-describedby pointing at their error message.
 //
-// GAPS / OPEN QUESTIONS (undesigned, gap-commented):
-//  - §9 Q5: error / loading / field-validation / disabled states NOT designed.
-//    Minimal handling only: a generic inline error region if mock signIn returns
-//    { ok:false } (i.e. empty credentials), and a "Signing in…" button label
-//    while pending. No designed error styling — uses status-breach token.
+// Form/input validation (spec "Login cases — section A"):
+//  - A1/A2: empty email / empty password block submit with an inline field error.
+//  - A3:    email must match a basic address shape.
+//  - A4:    email is trimmed before validation + submit (whitespace-only = empty).
+//  - A5/A6: submit disabled + "Signing in…" while pending; Enter submits (form).
+//  - A7:    password show/hide toggle (eye button).
+//  - A8:    caps-lock hint shown while typing the password.
+//  - A10:   maxLength caps on both fields.
+// Field errors clear as the user edits; the generic region still surfaces auth /
+// network failures returned by login() (section B).
+//
+// GAPS / OPEN QUESTIONS:
 //  - §9 Q10: MOCK-ONLY, no real auth/session, NO route guard (see page.tsx).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as React from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { signIn } from "@/lib/services";
-import type { SignInForm } from "@/types/dashboard";
+import { login, logout } from "@/lib/auth/auth";
+import { isAuthenticated, takeSessionEndReason } from "@/lib/auth/session";
+
+// Field length caps (A10) — generous, just to bound abuse/paste. RFC max email
+// length is 254; password upper bound is arbitrary-but-sane.
+const EMAIL_MAX = 254;
+const PASSWORD_MAX = 128;
+
+// Pragmatic email shape check (A3) — `something@something.tld`, no spaces. We
+// don't try to fully implement RFC 5322; the backend is the real authority.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateEmail(value: string): string | null {
+  const v = value.trim();
+  if (!v) return "Please enter your email.";
+  if (!EMAIL_RE.test(v)) return "Please enter a valid email address.";
+  return null;
+}
+
+function validatePassword(value: string): string | null {
+  if (!value) return "Please enter your password.";
+  return null;
+}
+
+// E-36: only honour an in-app, single-segment-rooted path as the post-login
+// destination — never an absolute URL (`//evil.com`, `https://…`) or a bounce
+// back to /signin. Anything else falls through to the dashboard.
+function sanitizeReturnTo(value: string | null): string | null {
+  if (!value) return null;
+  if (!value.startsWith("/") || value.startsWith("//")) return null;
+  if (value === "/signin" || value.startsWith("/signin?") || value.startsWith("/signin/")) {
+    return null;
+  }
+  return value;
+}
 
 export function SignInView() {
   const router = useRouter();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
-  // §9 Q5: error state undesigned — minimal generic inline message only.
+  // Generic auth/network error (section B) — distinct from per-field errors.
   const [error, setError] = React.useState<string | null>(null);
+  // Per-field validation errors (A1–A4). null = no error.
+  const [emailError, setEmailError] = React.useState<string | null>(null);
+  const [passwordError, setPasswordError] = React.useState<string | null>(null);
+  // A7: reveal password as plain text.
+  const [showPassword, setShowPassword] = React.useState(false);
+  // A8: caps-lock active while focused in the password field.
+  const [capsLock, setCapsLock] = React.useState(false);
+  // C-24/E: banner shown when the user was bounced here by an expired session.
+  const [notice, setNotice] = React.useState<string | null>(null);
+
+  const emailRef = React.useRef<HTMLInputElement>(null);
+  const passwordRef = React.useRef<HTMLInputElement>(null);
+  // E-36: where to land after a successful sign-in (validated in the effect).
+  const returnToRef = React.useRef<string | null>(null);
+
+  // Mount: reconcile how we arrived at /signin.
+  //   • ?logout=1  → this is a logout boundary (the server-action logout in the
+  //     rider-detail TopBar can't clear the client session, so it flags here);
+  //     clear the session and stay on the form (E + C-26).
+  //   • already authenticated, no logout flag → a logged-in user hit /signin
+  //     directly; send them on (E-35).
+  //   • otherwise → show the form, surfacing an expiry reason if present (C-24).
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    returnToRef.current = sanitizeReturnTo(params.get("returnTo"));
+
+    const reason = params.get("reason") ?? takeSessionEndReason();
+    if (reason === "expired") setNotice("Your session has expired. Please log in again.");
+
+    if (params.get("logout")) {
+      void logout();
+      return;
+    }
+    if (isAuthenticated()) {
+      router.replace(returnToRef.current ?? "/dashboard");
+    }
+  }, [router]);
+
+  // Track caps-lock from keyboard events on the password field (A8).
+  const syncCapsLock = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    setCapsLock(e.getModifierState("CapsLock"));
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
+
+    // A1–A4: validate before hitting the network; focus the first bad field.
+    const emailErr = validateEmail(email);
+    const passwordErr = validatePassword(password);
+    setEmailError(emailErr);
+    setPasswordError(passwordErr);
+    if (emailErr || passwordErr) {
+      (emailErr ? emailRef : passwordRef).current?.focus();
+      return;
+    }
+
     setSubmitting(true);
-    const form: SignInForm = { email, password };
     try {
-      const { ok } = await signIn(form);
-      if (ok) {
-        // §5.9 / §5.10: on success redirect to the dashboard home.
-        router.push("/dashboard");
-      } else {
-        // PROPOSED copy — no error string designed (§9 Q5).
-        setError("Please enter your email and password.");
-      }
-    } catch {
-      setError("Something went wrong. Please try again.");
+      // login() mints the session (mock or real POST /auth/lm/login) and throws
+      // an ApiError on bad credentials; redirect to the dashboard on success.
+      // A4: submit the trimmed email so trailing spaces never reach the backend.
+      await login(email.trim(), password);
+      // E-36: return to the originally-requested page when we have a safe one.
+      router.push(returnToRef.current ?? "/dashboard");
+    } catch (err) {
+      // Auth/network failure (section B) — show the API message (or a fallback).
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -123,40 +216,109 @@ export function SignInView() {
             Sign in to your account to continue
           </p>
 
+          {/* C-24: session-expiry / sign-in-again notice (distinct from errors). */}
+          {notice && (
+            <p
+              role="status"
+              className="mt-6 rounded-lg bg-grey-100 px-4 py-3 text-sm text-text-secondary"
+            >
+              {notice}
+            </p>
+          )}
+
           <form className="mt-8 flex flex-col gap-5" onSubmit={handleSubmit} noValidate>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="signin-email" className="text-sm text-foreground">
                 Email
               </Label>
               <Input
+                ref={emailRef}
                 id="signin-email"
                 type="email"
                 name="email"
+                inputMode="email"
                 autoComplete="email"
+                maxLength={EMAIL_MAX}
                 placeholder="Enter your email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="h-[43px] rounded-full border-grey-200 shadow-none placeholder:text-text-grey focus-visible:ring-brand-500"
+                aria-invalid={emailError ? true : undefined}
+                aria-describedby={emailError ? "signin-email-error" : undefined}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  // Clear errors as the user corrects the field (A1–A4).
+                  if (emailError) setEmailError(null);
+                  if (error) setError(null);
+                }}
+                onBlur={(e) => setEmailError(validateEmail(e.target.value))}
+                className="h-[43px] rounded-full border-grey-200 shadow-none placeholder:text-text-grey focus-visible:ring-brand-500 aria-[invalid=true]:border-status-breach aria-[invalid=true]:focus-visible:ring-status-breach"
               />
+              {emailError && (
+                <p id="signin-email-error" role="alert" className="text-sm text-status-breach">
+                  {emailError}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="signin-password" className="text-sm text-foreground">
                 Password
               </Label>
-              <Input
-                id="signin-password"
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="h-[43px] rounded-full border-grey-200 shadow-none placeholder:text-text-grey focus-visible:ring-brand-500"
-              />
+              {/* relative wrapper hosts the show/hide eye button (A7). */}
+              <div className="relative">
+                <Input
+                  ref={passwordRef}
+                  id="signin-password"
+                  type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete="current-password"
+                  maxLength={PASSWORD_MAX}
+                  placeholder="Enter your password"
+                  value={password}
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={
+                    [passwordError ? "signin-password-error" : null, capsLock ? "signin-capslock" : null]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordError) setPasswordError(null);
+                    if (error) setError(null);
+                  }}
+                  onBlur={(e) => {
+                    setPasswordError(validatePassword(e.target.value));
+                    setCapsLock(false); // hide the caps-lock hint once we leave the field
+                  }}
+                  onKeyUp={syncCapsLock}
+                  onKeyDown={syncCapsLock}
+                  className="h-[43px] rounded-full border-grey-200 pr-12 shadow-none placeholder:text-text-grey focus-visible:ring-brand-500 aria-[invalid=true]:border-status-breach aria-[invalid=true]:focus-visible:ring-status-breach"
+                />
+                <button
+                  type="button"
+                  // type="button" keeps Enter submitting the form, not toggling;
+                  // kept in the tab order so keyboard-only users can reveal too.
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-text-grey transition-colors hover:text-foreground"
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
+              {/* A8: caps-lock warning while typing the password. */}
+              {capsLock && (
+                <p id="signin-capslock" className="text-sm text-text-secondary">
+                  Caps Lock is on.
+                </p>
+              )}
+              {passwordError && (
+                <p id="signin-password-error" role="alert" className="text-sm text-status-breach">
+                  {passwordError}
+                </p>
+              )}
             </div>
 
-            {/* §9 Q5: undesigned error region — minimal, token-colored. */}
+            {/* Generic auth/network error region (section B) — token-colored. */}
             {error && (
               <p role="alert" className="text-sm text-status-breach">
                 {error}

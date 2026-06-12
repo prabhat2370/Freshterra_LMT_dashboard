@@ -1,61 +1,148 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// API client — the single place that talks to the backend.
+// API client — the single place that talks to the consumer-bff.
 //
-// HOW TO GO LIVE (no component changes needed):
-//   1. Set NEXT_PUBLIC_API_BASE_URL to your backend origin, e.g.
-//        NEXT_PUBLIC_API_BASE_URL=https://api.freshterra.com
-//   2. Set NEXT_PUBLIC_USE_MOCK=false  (or just leave it unset once a base URL
-//      is configured — mock auto-disables when a base URL is present).
-//   3. Make sure each endpoint in ENDPOINTS returns the typed shape documented in
-//      src/types/dashboard.ts. That's it — every page already reads through the
-//      service layer (src/lib/services.ts), which calls this client.
-//
-// While NEXT_PUBLIC_USE_MOCK is "true" (the default when no base URL is set) the
-// service layer returns local mock data and this client is never hit, so the UI
-// runs with zero backend.
+// Handles the four transport rules from the API doc (§1):
+//   • Base URL  — NEXT_PUBLIC_API_BASE_URL (https://api.stage.freshterra.in),
+//                 used directly on both client and server (no proxy).
+//   • Envelope  — every response is { success, data, error }; we return `data`
+//                 on success and throw ApiError(error.code, …) on failure.
+//   • Auth      — attaches `Authorization: Bearer <accessToken>` from the session.
+//   • Refresh   — on 401, transparently POST /auth/refresh once, then retry.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Backend origin. Empty string = same-origin (Next.js route handlers / proxy). */
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+import { ENDPOINTS } from "./endpoints";
+import {
+  getAccessToken,
+  getRefreshToken,
+  setSession,
+  clearSession,
+  isSessionExpired,
+  ACCESS_KEY,
+} from "@/lib/auth/session";
 
-/**
- * When true, the service layer serves local mock data instead of calling the
- * network. Defaults to true until a real base URL is configured, so the app runs
- * out-of-the-box. Force it either way with NEXT_PUBLIC_USE_MOCK ("true"/"false").
- */
-export const USE_MOCK =
-  process.env.NEXT_PUBLIC_USE_MOCK === "true" ||
-  (process.env.NEXT_PUBLIC_USE_MOCK !== "false" && API_BASE_URL === "");
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "https://api.stage.freshterra.in";
 
-/** Error thrown for non-2xx responses; carries the HTTP status for callers. */
+// Mock data has been removed from the app — the dashboard runs live-only against
+// the BFF. This constant is kept (hardwired false) so the few call sites that
+// still reference it (auth.ts, auth-gate.tsx) compile unchanged.
+export const USE_MOCK = false;
+
+async function getRequestToken(): Promise<string | null> {
+  if (typeof window === "undefined") {
+    try {
+      const { cookies } = await import("next/headers");
+      return (await cookies()).get(ACCESS_KEY)?.value ?? null;
+    } catch {
+      return null;
+    }
+  }
+  return getAccessToken();
+}
+
+/** Error thrown on a non-success envelope; `code` is the stable string to branch on (§7). */
 export class ApiError extends Error {
+  code: string;
   status: number;
-  constructor(status: number, message: string) {
+  constructor(code: string, status: number, message: string) {
     super(message);
     this.name = "ApiError";
+    this.code = code;
     this.status = status;
   }
 }
 
-/**
- * Typed fetch wrapper. Prefixes API_BASE_URL, sends/receives JSON, throws
- * ApiError on non-2xx, and returns the parsed body (or undefined for 204).
- */
-export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    // Default to JSON; callers can override via init.headers.
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    // TODO(api): add credentials/auth headers here once auth lands, e.g.
-    //   credentials: "include",  or  Authorization: `Bearer ${token}`.
+/** Low-level fetch with Bearer header attached (token resolved per environment). */
+async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
+  const token = await getRequestToken();
+  return fetch(`${API_BASE_URL}${path}`, {
     cache: "no-store",
     ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
   });
+}
 
-  if (!res.ok) {
-    throw new ApiError(res.status, `${res.status} ${res.statusText} — ${path}`);
-  }
+// Single-flight refresh: concurrent 401s share one refresh call.
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return false;
+
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}${ENDPOINTS.authRefresh}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+      });
+      const env = await res.json().catch(() => null);
+      const data = env?.success ? env.data : null;
+      if (!res.ok || !data?.accessToken) {
+        // Refresh rejected → the session is over. Mark it 'expired' so the guard
+        // can route to /signin with the right message (C-24).
+        clearSession("expired");
+        return false;
+      }
+      setSession(data.accessToken, data.refreshToken ?? refreshToken);
+      return true;
+    } catch {
+      clearSession("expired");
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
+/** Unwrap the { success, data, error } envelope (or a bare body as fallback). */
+async function unwrap<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  const body = await res.json().catch(() => null);
+
+  if (body && typeof body === "object" && "success" in body) {
+    if (body.success) return body.data as T;
+    const err = body.error ?? {};
+    throw new ApiError(
+      err.code ?? "UNKNOWN",
+      err.statusCode ?? res.status,
+      err.message ?? `${res.status} ${res.statusText}`,
+    );
+  }
+  // Non-enveloped response (shouldn't happen on the BFF, but stay safe).
+  if (!res.ok) throw new ApiError(`HTTP_${res.status}`, res.status, res.statusText);
+  return body as T;
+}
+
+/**
+ * Typed request. Attaches Bearer, parses the envelope, and on a 401 refreshes
+ * once and retries before giving up. Proactively refreshes a known-expired token
+ * before the call (C-22), and normalises transport failures (offline / DNS /
+ * timeout) into a stable ApiError("NETWORK") instead of a raw TypeError (B-17).
+ */
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  // C-22: if the token is already past (near) expiry, refresh before firing so
+  // we don't waste a guaranteed-401 round trip.
+  if (isSessionExpired() && getRefreshToken()) {
+    await refreshSession();
+  }
+  let res: Response;
+  try {
+    res = await rawFetch(path, init);
+    if (res.status === 401 && getRefreshToken()) {
+      const ok = await refreshSession();
+      if (ok) res = await rawFetch(path, init);
+    }
+  } catch {
+    throw new ApiError("NETWORK", 0, "Unable to connect. Please check your connection and try again.");
+  }
+  return unwrap<T>(res);
 }
 
 /** Build a `?a=1&b=2` query string, skipping empty/undefined/null values. */

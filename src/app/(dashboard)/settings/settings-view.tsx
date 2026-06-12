@@ -157,6 +157,12 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
       await saveDispatchSettings(settings);
       // PROPOSED copy — §5.7 specifies a Save action + toast but not exact text.
       toast.success("Settings saved");
+    } catch (e) {
+      // Surface save failures (down backend / 403) instead of crashing or
+      // silently doing nothing.
+      toast.error(
+        e instanceof Error ? e.message : "Couldn't save settings. Please try again.",
+      );
     } finally {
       setSaving(false);
     }

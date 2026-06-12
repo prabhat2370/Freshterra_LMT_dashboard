@@ -62,7 +62,8 @@ export interface ReassignRiderDrawerProps {
 export function ReassignRiderDrawer({
   open,
   onOpenChange,
-  contextLabel,
+  // contextLabel is part of the public props (header sub-line, OQ-5) but not yet
+  // rendered — SideDrawer has no subtitle slot. Accepted for API stability.
   onReassigned,
 }: ReassignRiderDrawerProps) {
   const [riders, setRiders] = React.useState<EligibleRider[] | null>(null);
@@ -77,9 +78,15 @@ export function ReassignRiderDrawer({
     }
     let active = true;
     setRiders(null); // loading
-    fetchEligibleRiders().then((list) => {
-      if (active) setRiders(list);
-    });
+    fetchEligibleRiders()
+      .then((list) => {
+        if (active) setRiders(list);
+      })
+      .catch(() => {
+        // Failed to load eligible riders (down backend / role) — show an empty
+        // list instead of leaving a perpetual spinner or crashing.
+        if (active) setRiders([]);
+      });
     return () => {
       active = false;
     };
@@ -108,7 +115,7 @@ export function ReassignRiderDrawer({
     <SideDrawer
       open={open}
       onOpenChange={onOpenChange}
-      widthPx={719}
+      widthPx={DRAWER_WIDTH_PX.default}
       title="Reassign Rider"
       headerClassName="px-5 pt-[30px] pb-[9px]"
       footerClassName="px-5 py-6"
