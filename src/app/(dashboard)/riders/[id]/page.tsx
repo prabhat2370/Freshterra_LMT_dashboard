@@ -81,6 +81,7 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
         badges={
           <>
             <StatusBadge status={rider.status} />
+            {rider.kycStatus && <StatusBadge status={rider.kycStatus} />}
             <span className="ml-1 inline-flex items-center gap-2 truncate text-xs font-normal leading-[140%] text-text-grey">
               {rider.id}
               <span aria-hidden className="font-[family-name:var(--font-roboto)] text-xs font-normal leading-4 text-[#5C8A94]">·</span>

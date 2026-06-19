@@ -7,7 +7,6 @@
 // renders everything else; only this card needs client state.
 
 import * as React from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
@@ -27,18 +26,11 @@ export function OrderActions({ orderId, riderName }: OrderActionsProps) {
   const [assignedTo, setAssignedTo] = React.useState<string | null>(riderName);
 
   const handleReassigned = async (rider: EligibleRider) => {
-    const previous = assignedTo;
-    setAssignedTo(rider.name); // optimistic
-    try {
-      await reassignOrderRider(orderId, rider.id);
-    } catch (e) {
-      // Persistence failed — revert the optimistic UI and tell the user, rather
-      // than leaving a wrong "Reassigned to …" state or crashing on the rejection.
-      setAssignedTo(previous);
-      toast.error(
-        e instanceof Error ? e.message : "Couldn't reassign the rider. Please try again.",
-      );
-    }
+    // Let the error propagate to the drawer — it owns CONFLICT-specific feedback
+    // (KYC not approved, suspended, wrong store) and list refresh. Update local
+    // state only after the API confirms success.
+    await reassignOrderRider(orderId, rider.id);
+    setAssignedTo(rider.name);
   };
 
   return (
@@ -76,6 +68,7 @@ export function OrderActions({ orderId, riderName }: OrderActionsProps) {
         onOpenChange={setDrawerOpen}
         contextLabel={orderId}
         onReassigned={handleReassigned}
+        isReassignment={assignedTo !== null}
       />
     </Card>
   );

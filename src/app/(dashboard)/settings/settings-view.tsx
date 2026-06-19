@@ -36,6 +36,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
@@ -44,12 +45,22 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { saveDispatchSettings } from "@/lib/services";
 import type { DispatchSettings } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
 
 export interface SettingsViewProps {
   initialSettings: DispatchSettings;
+  /** lm_store_manager | lm_ops_admin may edit; other roles get a read-only view. */
+  canEdit?: boolean;
 }
 
 /** Brand-green pill styling for ui/Switch (default is neutral-black). §5.7. */
@@ -66,9 +77,11 @@ interface NumericFieldProps {
   onChange: (value: number) => void;
   /** Optional extra classes on the field wrapper (e.g. a fixed width). */
   className?: string;
+  /** Inline validation message (§5.7) — shown below the input, red. */
+  error?: string;
 }
 
-function NumericField({ id, label, suffix, value, disabled, onChange, className }: NumericFieldProps) {
+function NumericField({ id, label, suffix, value, disabled, onChange, className, error }: NumericFieldProps) {
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <Label
@@ -90,14 +103,24 @@ function NumericField({ id, label, suffix, value, disabled, onChange, className 
           min={0}
           value={Number.isNaN(value) ? "" : value}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           onChange={(e) => onChange(e.target.value === "" ? NaN : Number(e.target.value))}
           // VISUAL-QA (ST-05): input value is Manrope Bold 12 (was regular 16).
-          className="flex-1 border-grey-200 text-xs font-bold focus-visible:ring-brand-500"
+          className={cn(
+            "flex-1 border-grey-200 text-xs font-bold focus-visible:ring-brand-500",
+            error && "border-status-breach focus-visible:ring-status-breach",
+          )}
         />
         <span className="shrink-0 text-sm text-text-grey" aria-hidden="true">
           {suffix}
         </span>
       </div>
+      {error && (
+        <span id={`${id}-error`} className="text-xs text-status-breach">
+          {error}
+        </span>
+      )}
     </div>
   );
 }
@@ -113,10 +136,12 @@ interface SectionProps {
   onToggle: (enabled: boolean) => void;
   /** Accessible id linking the Switch to its section label. */
   switchId: string;
+  /** Read-only mode — the toggle is locked. */
+  disabled?: boolean;
   children: React.ReactNode;
 }
 
-function Section({ title, enabled, onToggle, switchId, children }: SectionProps) {
+function Section({ title, enabled, onToggle, switchId, disabled, children }: SectionProps) {
   return (
     <section className="flex flex-col gap-4">
       {/* VISUAL-QA: toggle inline beside the label (design), not far-edge. */}
@@ -128,6 +153,7 @@ function Section({ title, enabled, onToggle, switchId, children }: SectionProps)
           id={switchId}
           checked={enabled}
           onCheckedChange={onToggle}
+          disabled={disabled}
           className={BRAND_SWITCH}
           aria-label={`Toggle ${title}`}
         />
@@ -138,15 +164,80 @@ function Section({ title, enabled, onToggle, switchId, children }: SectionProps)
   );
 }
 
-export function SettingsView({ initialSettings }: SettingsViewProps) {
+export function SettingsView({ initialSettings, canEdit = true }: SettingsViewProps) {
+  const router = useRouter();
   const [settings, setSettings] = React.useState<DispatchSettings>(initialSettings);
   const [saving, setSaving] = React.useState(false);
 
-  // Minimal dirty-state (§9 Q5: undesigned) — "anything changed since load".
+  // Dirty-state — "anything changed since load" (Save enabled only when dirty).
+  // Read-only roles can't edit, so there's never a dirty state for them.
   const dirty = React.useMemo(
-    () => JSON.stringify(settings) !== JSON.stringify(initialSettings),
-    [settings, initialSettings],
+    () => canEdit && JSON.stringify(settings) !== JSON.stringify(initialSettings),
+    [settings, initialSettings, canEdit],
   );
+
+  // §5.7 field validation — bounds (1–99 for the three %s), required-when-on for
+  // the OTP/Geofence values, and the cross-field rule (Second Breach > Breach).
+  // Save stays disabled while any error is present.
+  const errors = React.useMemo(() => {
+    const e: Partial<Record<"breach" | "second" | "auto" | "otp" | "geofence", string>> = {};
+    const inPct = (v: number) => Number.isFinite(v) && v >= 1 && v <= 99;
+    if (settings.dispatchEnabled) {
+      if (!inPct(settings.breachThresholdPct)) e.breach = "Must be between 1 and 99.";
+      if (!inPct(settings.secondBreachThresholdPct)) e.second = "Must be between 1 and 99.";
+      else if (inPct(settings.breachThresholdPct) && settings.secondBreachThresholdPct <= settings.breachThresholdPct)
+        e.second = "Second Breach must be greater than Breach.";
+      if (!inPct(settings.autoAssignTimeoutPct)) e.auto = "Must be between 1 and 99.";
+    }
+    if (settings.otpEnabled && !(settings.valueBasedOtpAmount > 0))
+      e.otp = "Enter an amount greater than 0.";
+    if (settings.geofenceEnabled && !(settings.geofenceRadiusMeters > 0))
+      e.geofence = "Enter a radius greater than 0.";
+    return e;
+  }, [settings]);
+  const hasErrors = Object.keys(errors).length > 0;
+
+  // §5.7 unsaved-changes guard (browser-level): warn before refresh / tab-close
+  // while there are pending edits.
+  React.useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  // §5.7 "Discard changes?" dialog for IN-APP navigation. App Router has no
+  // route-change-abort, so we intercept in-app link clicks (back-arrow, sidebar)
+  // in the capture phase while dirty, hold the target, and only navigate after
+  // the user confirms Discard.
+  const [pendingHref, setPendingHref] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!dirty) return;
+    const onClick = (e: MouseEvent) => {
+      // Only plain left-clicks (let ctrl/cmd/middle-click open new tabs).
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const anchor = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = anchor.getAttribute("href");
+      // Ignore in-page anchors, new-tab links, and the current route.
+      if (!href || href.startsWith("#") || anchor.target === "_blank") return;
+      if (href === window.location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPendingHref(href);
+    };
+    document.addEventListener("click", onClick, true); // capture phase
+    return () => document.removeEventListener("click", onClick, true);
+  }, [dirty]);
+
+  const confirmDiscard = () => {
+    const href = pendingHref;
+    setPendingHref(null);
+    if (href) router.push(href);
+  };
 
   const update = <K extends keyof DispatchSettings>(key: K, value: DispatchSettings[K]) =>
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -189,6 +280,7 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
               switchId="dispatch-toggle"
               enabled={settings.dispatchEnabled}
               onToggle={(v) => update("dispatchEnabled", v)}
+              disabled={!canEdit}
             >
               <div className="flex flex-col gap-4">
                 {/* Two side-by-side fields: each 400px wide, 24px gap (Figma). */}
@@ -198,8 +290,9 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                     label="Breach Threshold %"
                     suffix="%"
                     value={settings.breachThresholdPct}
-                    disabled={!settings.dispatchEnabled}
+                    disabled={!canEdit || !settings.dispatchEnabled}
                     onChange={(v) => update("breachThresholdPct", v)}
+                    error={errors.breach}
                     className="w-full sm:w-[400px]"
                   />
                   <NumericField
@@ -207,8 +300,9 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                     label="Second Breach Threshold %"
                     suffix="%"
                     value={settings.secondBreachThresholdPct}
-                    disabled={!settings.dispatchEnabled}
+                    disabled={!canEdit || !settings.dispatchEnabled}
                     onChange={(v) => update("secondBreachThresholdPct", v)}
+                    error={errors.second}
                     className="w-full sm:w-[400px]"
                   />
                 </div>
@@ -218,8 +312,9 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                   label="Auto-Assignment Timeout"
                   suffix="%"
                   value={settings.autoAssignTimeoutPct}
-                  disabled={!settings.dispatchEnabled}
+                  disabled={!canEdit || !settings.dispatchEnabled}
                   onChange={(v) => update("autoAssignTimeoutPct", v)}
+                  error={errors.auto}
                   className="w-full sm:w-[400px]"
                 />
               </div>
@@ -234,16 +329,22 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                 switchId="otp-toggle"
                 enabled={settings.otpEnabled}
                 onToggle={(v) => update("otpEnabled", v)}
+                disabled={!canEdit}
               >
-                <NumericField
-                  id="value-based-otp"
-                  label="Value based OTP"
-                  suffix="₹"
-                  value={settings.valueBasedOtpAmount}
-                  disabled={!settings.otpEnabled}
-                  onChange={(v) => update("valueBasedOtpAmount", v)}
-                  className="w-full sm:w-[400px]"
-                />
+                {/* §5.7: the threshold field is HIDDEN (not just disabled) when
+                    the toggle is off. */}
+                {settings.otpEnabled && (
+                  <NumericField
+                    id="value-based-otp"
+                    label="Value based OTP"
+                    suffix="₹"
+                    value={settings.valueBasedOtpAmount}
+                    disabled={!canEdit}
+                    onChange={(v) => update("valueBasedOtpAmount", v)}
+                    error={errors.otp}
+                    className="w-full sm:w-[400px]"
+                  />
+                )}
               </Section>
 
               <Section
@@ -251,38 +352,80 @@ export function SettingsView({ initialSettings }: SettingsViewProps) {
                 switchId="geofence-toggle"
                 enabled={settings.geofenceEnabled}
                 onToggle={(v) => update("geofenceEnabled", v)}
+                disabled={!canEdit}
               >
-                <NumericField
-                  id="geofence-radius"
-                  label="Geofence Radius"
-                  suffix="meters"
-                  value={settings.geofenceRadiusMeters}
-                  disabled={!settings.geofenceEnabled}
-                  onChange={(v) => update("geofenceRadiusMeters", v)}
-                  className="w-full sm:w-[400px]"
-                />
+                {/* §5.7: HIDDEN (not disabled) when the toggle is off. */}
+                {settings.geofenceEnabled && (
+                  <NumericField
+                    id="geofence-radius"
+                    label="Geofence Radius"
+                    suffix="meters"
+                    value={settings.geofenceRadiusMeters}
+                    disabled={!canEdit}
+                    onChange={(v) => update("geofenceRadiusMeters", v)}
+                    error={errors.geofence}
+                    className="w-full sm:w-[400px]"
+                  />
+                )}
               </Section>
             </div>
 
             {/* §5.7 Save — VISUAL-QA: solid brand-green w/ white label + save
                 (floppy) icon, ~w-40. Disabled-until-dirty kept; disabled = opacity
-                treatment of the SAME shape (default Button disabled:opacity-50). */}
-            <div className="flex">
-              {/* VISUAL-QA (ST-06 / ST-07): label Manrope Bold 14, color #fcfaf5;
-                  button ~164×40 (h-10). */}
-              <Button
-                type="button"
-                onClick={handleSave}
-                disabled={saving || !dirty}
-                className="h-10 w-40 bg-brand-500 text-sm font-bold text-[#fcfaf5] hover:bg-brand-500/90"
-              >
-                <Save className="h-4 w-4" aria-hidden="true" />
-                {saving ? "Saving…" : "Save"}
-              </Button>
-            </div>
+                treatment of the SAME shape (default Button disabled:opacity-50).
+                PRD: Save is HIDDEN for read-only roles (dispatcher / view-only). */}
+            {canEdit ? (
+              <div className="flex">
+                {/* VISUAL-QA (ST-06 / ST-07): label Manrope Bold 14, color #fcfaf5;
+                    button ~164×40 (h-10). */}
+                <Button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={saving || !dirty || hasErrors}
+                  className="h-10 w-40 bg-brand-500 text-sm font-bold text-[#fcfaf5] hover:bg-brand-500/90"
+                >
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  {saving ? "Saving…" : "Save"}
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-text-grey">
+                You have view-only access to settings.
+              </p>
+            )}
           </div>
         </Card>
       </main>
+
+      {/* §5.7 "Discard changes?" — confirm before leaving with unsaved edits
+          (in-app navigation; back-arrow + sidebar). */}
+      <Dialog open={pendingHref !== null} onOpenChange={(open) => { if (!open) setPendingHref(null); }}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Discard changes?</DialogTitle>
+            <DialogDescription>
+              You have unsaved changes. If you leave now, they&apos;ll be lost.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="border-brand-500 font-bold text-brand-500 hover:bg-brand-50"
+              onClick={() => setPendingHref(null)}
+            >
+              Keep editing
+            </Button>
+            <Button
+              type="button"
+              className="bg-brand-500 font-bold text-[#fcfaf5] hover:bg-brand-500/90"
+              onClick={confirmDiscard}
+            >
+              Discard
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

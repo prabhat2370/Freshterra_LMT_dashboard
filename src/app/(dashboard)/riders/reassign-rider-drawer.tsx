@@ -44,6 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchEligibleRiders } from "@/lib/services";
+import { ApiError } from "@/lib/api/client";
 import type { EligibleRider } from "@/types/dashboard";
 
 export interface ReassignRiderDrawerProps {
@@ -52,11 +53,12 @@ export interface ReassignRiderDrawerProps {
   /** Order/rider context shown in the header sub-line (e.g. "Order #12456"). */
   contextLabel?: string;
   /**
-   * Called after a successful confirm (parent can refetch / update local state so
-   * the change is visible beyond the toast — spec CONSTRAINTS: toast not sole
-   * feedback). Receives the chosen rider.
+   * Called on confirm — parent owns the mutation. Must return a Promise so the
+   * drawer can await success before closing, and catch CONFLICT to refresh the list.
    */
-  onReassigned?: (rider: EligibleRider) => void;
+  onReassigned?: (rider: EligibleRider) => Promise<void>;
+  /** True when a rider is already assigned — controls success toast copy. */
+  isReassignment?: boolean;
 }
 
 export function ReassignRiderDrawer({
@@ -65,10 +67,18 @@ export function ReassignRiderDrawer({
   // contextLabel is part of the public props (header sub-line, OQ-5) but not yet
   // rendered — SideDrawer has no subtitle slot. Accepted for API stability.
   onReassigned,
+  isReassignment = false,
 }: ReassignRiderDrawerProps) {
   const [riders, setRiders] = React.useState<EligibleRider[] | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+
+  const loadRiders = React.useCallback((signal?: { active: boolean }) => {
+    setRiders(null);
+    fetchEligibleRiders()
+      .then((list) => { if (!signal || signal.active) setRiders(list); })
+      .catch(() => { if (!signal || signal.active) setRiders([]); });
+  }, []);
 
   // Load candidates each time the drawer opens; reset selection on close.
   React.useEffect(() => {
@@ -76,36 +86,35 @@ export function ReassignRiderDrawer({
       setSelectedId(null);
       return;
     }
-    let active = true;
-    setRiders(null); // loading
-    fetchEligibleRiders()
-      .then((list) => {
-        if (active) setRiders(list);
-      })
-      .catch(() => {
-        // Failed to load eligible riders (down backend / role) — show an empty
-        // list instead of leaving a perpetual spinner or crashing.
-        if (active) setRiders([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open]);
+    const signal = { active: true };
+    loadRiders(signal);
+    return () => { signal.active = false; };
+  }, [open, loadRiders]);
 
   const handleConfirm = async () => {
     const chosen = riders?.find((r) => r.id === selectedId);
     if (!chosen) return;
     setSubmitting(true);
-    // No dedicated reassign service fn in dashboard-mock; the canonical
-    // host screen (Order details / Rider detail) owns the mutation. Here we
-    // surface the choice via onReassigned + toast. (gap: wire a real
-    // reassignRider(orderId, riderId) service when the host screen lands.)
     try {
-      onReassigned?.(chosen);
-      // PROPOSED copy — §5.3 only specifies "confirmation toast 589:47628",
-      // exact string not captured (OQ-6). Replace when the design copy lands.
-      toast.success(`Rider reassigned to ${chosen.name}`);
+      await onReassigned?.(chosen);
+      toast.success(
+        isReassignment
+          ? `Order reassigned to ${chosen.name} successfully.`
+          : `Order assigned to ${chosen.name} successfully.`,
+      );
       onOpenChange(false);
+    } catch (e) {
+      const err = e instanceof ApiError ? e : null;
+      const isConflict = err?.status === 409 || err?.code === "CONFLICT";
+      if (isConflict) {
+        // Stale list — rider was suspended, moved store, or KYC revoked after
+        // the list loaded. Refresh so the unavailable rider disappears.
+        setSelectedId(null);
+        loadRiders();
+        toast.error(err?.message ?? "This rider is no longer available. Please select a different rider.");
+      } else {
+        toast.error(err?.message ?? "Unable to complete the assignment. Please try again.");
+      }
     } finally {
       setSubmitting(false);
     }

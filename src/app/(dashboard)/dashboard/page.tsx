@@ -26,11 +26,12 @@
 // token (right-card width, tab-strip dims) — each is gap-commented.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Download, Pause, Play, Search, Calendar, ChevronDown, MoreVertical,
+  Download, Pause, Play, Search, Calendar, ChevronDown, MoreVertical, X,
 } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
@@ -49,7 +50,28 @@ import type {
   RidersResponse,
 } from "@/types/dashboard";
 import { DEFAULT_FILTERS } from "@/types/dashboard";
-import { fetchMetrics, fetchOrders, fetchShiftRiders } from "@/lib/services";
+import { toast } from "sonner";
+import { fetchMetrics, fetchOrders, fetchShiftRiders, fetchStoreList, exportOrdersCsv, fetchAutoAssignEnabled, setAutoAssignEnabled, fetchRiderOptions, reassignOrderRider } from "@/lib/services";
+import { loadSession } from "@/lib/auth/session";
+import { downloadBlob } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { type RawStoreListItem } from "@/lib/api/adapters";
+import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
 
 // Data is fetched through the central service layer (src/lib/services.ts):
 // fetchMetrics / fetchOrders / fetchShiftRiders. Those swap mock → real API via
@@ -68,15 +90,71 @@ const STATUS_FILTER_OPTIONS: OrderStatus[] = [
 
 export default function DashboardPage() {
   const router = useRouter();
+  // PRD: Store Manager/Admin can toggle; Dispatcher sees it read-only (disabled + tooltip);
+  // Operations/Admin (operations_manager, support_viewer) see nothing.
+  const [canToggleAutoAssign, setCanToggleAutoAssign] = useState(false);
+  const [autoAssignReadOnly,  setAutoAssignReadOnly]  = useState(false);
+  useEffect(() => {
+    const r = loadSession()?.role;
+    setCanToggleAutoAssign(r === "lm_store_manager" || r === "lm_ops_admin");
+    setAutoAssignReadOnly(r === "lm_dispatcher");
+  }, []);
 
   // ── UI-only state ──────────────────────────────────────────────────────────
   const [autoAssign,     setAutoAssign]     = useState(true);
+  const [autoAssignBusy, setAutoAssignBusy] = useState(false);
+  // PRD: confirm dialog required for both ON→OFF and OFF→ON.
+  // null = dialog closed; true/false = the requested next value waiting for confirm.
+  const [pendingToggle, setPendingToggle] = useState<boolean | null>(null);
+
+  // Load the real auto-assignment state (presence.capacity) so the toggle
+  // reflects the backend, not a hardcoded default that resets on refresh.
+  useEffect(() => { fetchAutoAssignEnabled().then(setAutoAssign).catch(() => {}); }, []);
+
+  // Step 1: open confirm dialog instead of firing immediately.
+  const handleToggleAutoAssign = () => setPendingToggle(!autoAssign);
+
+  // Step 2: user confirmed — now do the actual PATCH.
+  // Optimistic flip; revert + toast on failure. Refresh board on success.
+  const confirmToggleAutoAssign = async () => {
+    if (pendingToggle === null) return;
+    const next = pendingToggle;
+    setPendingToggle(null);
+    setAutoAssign(next);
+    setAutoAssignBusy(true);
+    try {
+      await setAutoAssignEnabled(next);
+      toast.success(next ? "Auto-assignment enabled." : "Auto-assignment paused.");
+      setOrdersLoading(true);
+      Promise.all([
+        fetchOrders(filters).then(setOrdersData).catch(() => {}),
+        fetchShiftRiders(activeRiderTab).then(setRidersData).catch(() => {}),
+        fetchMetrics().then(setMetrics).catch(() => {}),
+      ]).finally(() => setOrdersLoading(false));
+    } catch (e) {
+      setAutoAssign(!next); // revert
+      toast.error(e instanceof Error ? e.message : "Couldn't update auto-assignment.");
+    } finally {
+      setAutoAssignBusy(false);
+    }
+  };
+  // Reassign/Assign rider drawer — tracks which order's action menu triggered it.
+  const [reassignOrder, setReassignOrder] = useState<{
+    id: string;
+    contextLabel: string;
+    isReassignment: boolean;
+  } | null>(null);
+
   const [activeRiderTab, setActiveRiderTab] = useState<RiderShiftTab>("In Store");
   const [riderPage,      setRiderPage]      = useState(1);
-  const [riderPageSize]                     = useState(10);
+  const [riderPageSize, setRiderPageSize]   = useState(20);
   const [riderBusySearch, setRiderBusySearch] = useState("");
   const [riderEtaFilter,  setRiderEtaFilter]  = useState("");
   const [selectedKpi,    setSelectedKpi]    = useState<string | null>(null);
+  // Payment filter is amount-based and CLIENT-SIDE: the shipments API exposes no
+  // amount param (verified vs the live OpenAPI), so we filter the loaded rows by
+  // minimum ₹ value. Kept out of `filters` so typing doesn't refetch the server.
+  const [amountMin, setAmountMin] = useState("");
 
   const toggleKpi = (key: string) =>
     setSelectedKpi(prev => (prev === key ? null : key));
@@ -101,10 +179,25 @@ export default function DashboardPage() {
   const [ordersData,    setOrdersData]    = useState<OrdersResponse   | null>(null);
   const [ridersData,    setRidersData]    = useState<RidersResponse   | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [storeList,     setStoreList]     = useState<RawStoreListItem[]>([]);
+  const [activeStoreId, setActiveStoreId] = useState<string>("");
+  const [riderOptions,  setRiderOptions]  = useState<{ id: string; name: string }[]>([]);
 
   // All fetches .catch() so a down backend / expired session degrades to empty
   // state instead of crashing the page with an unhandled rejection.
   useEffect(() => { fetchMetrics().then(setMetrics).catch(() => setMetrics(null)); }, []);
+  useEffect(() => { fetchRiderOptions().then(setRiderOptions).catch(() => setRiderOptions([])); }, []);
+  useEffect(() => {
+    fetchStoreList().then((items) => {
+      setStoreList(items);
+      // Default selection: keep the store from the session token.
+      // (activeStoreId is "" initially; any truthy session value wins.)
+      if (!activeStoreId && items.length > 0) {
+        setActiveStoreId(items[0].store_id);
+      }
+    }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     setOrdersLoading(true);
@@ -124,11 +217,33 @@ export default function DashboardPage() {
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const orders      = ordersData?.orders     ?? [];
+  // Client-side payment-amount SEARCH: show orders whose payment amount contains
+  // the typed digits (same "contains" behaviour as the other Search filters).
+  // NOTE: applies to the orders currently loaded (the active page) — the API has
+  // no amount param to push this server-side.
+  const amountQuery = amountMin.replace(/[^\d.]/g, "");
+  const visibleOrders = amountQuery !== ""
+    ? orders.filter(o => String(o.payment.amount).includes(amountQuery))
+    : orders;
   const tabCounts   = ordersData?.tabCounts;
   const riders      = ridersData?.riders     ?? [];
   const riderCounts = ridersData?.tabCounts;
   const totalOrders = ordersData?.totalCount ?? 0;
   const totalPages  = Math.max(1, Math.ceil(totalOrders / filters.pageSize));
+
+  // Orders CSV export (B8) — server returns the CURRENT filtered/tab view.
+  const [exporting, setExporting] = useState(false);
+  const handleExportOrders = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportOrdersCsv(filters);
+      downloadBlob(blob, "orders.csv");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't export orders.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Rider panel: filter (search + ETA) then paginate client-side, same model as
   // the orders table. `filteredRiders.length` drives the Next-button disable.
@@ -162,11 +277,11 @@ export default function DashboardPage() {
       // Blue order-id link (§5.1). Cross-link → Order details (Dev C's route).
       cell: (o) => (
         <Link
-          href={`/orders/${encodeURIComponent(o.id)}`}
+          href={`/orders/${encodeURIComponent(o.shipmentId ?? o.id)}`}
           onClick={(e) => e.stopPropagation()}
           className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] hover:underline"
         >
-          {o.id}
+          {o.deliveryNote ?? `#${(o.shipmentId ?? o.id).slice(-4).toUpperCase()}`}
         </Link>
       ),
     },
@@ -222,15 +337,30 @@ export default function DashboardPage() {
       },
     },
     { id: "action", header: "Action", width: "91px", align: "center",
-      cell: () => (
-        <button
-          type="button"
-          aria-label="More actions"
-          className="flex items-center justify-center rounded-md p-1 text-text-grey hover:bg-grey-100"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <MoreVertical className="h-4 w-4" />
-        </button>
+      cell: (o) => (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="More actions"
+              className="flex items-center justify-center rounded-md p-1 text-text-grey hover:bg-grey-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <MoreVertical className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+            <DropdownMenuItem
+              onSelect={() => setReassignOrder({
+                id: o.shipmentId ?? o.id,
+                contextLabel: o.deliveryNote ?? `#${(o.shipmentId ?? o.id).slice(-4).toUpperCase()}`,
+                isReassignment: !!o.rider,
+              })}
+            >
+              {o.rider ? "Reassign Rider" : "Assign Rider"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ),
     },
   ];
@@ -242,15 +372,15 @@ export default function DashboardPage() {
 
   const orderFilterRow: React.ReactNode[] = [
     <FilterInput key="orderId"   value={filters.orderId}   onChange={(v) => setFilter("orderId", v)}   placeholder="Search Order"            icon={<Search   className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
-    <FilterInput key="orderDate" value={filters.orderDate} onChange={(v) => setFilter("orderDate", v)} placeholder="DD-MM-YYYY"              icon={<Calendar className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
+    <DateFilter key="orderDate" value={filters.orderDate} onChange={(v) => setFilter("orderDate", v)} ariaLabel="Filter by Order Time date" />,
     <FilterInput key="address"   value={filters.address}   onChange={(v) => setFilter("address", v)}   placeholder="Search Delivery Address" icon={<Search   className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
-    <FilterInput key="etaDate"   value={filters.etaDate}   onChange={(v) => setFilter("etaDate", v)}   placeholder="DD-MM-YYYY"              icon={<Calendar className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
-    <FilterInput key="rider"     value={filters.rider}     onChange={(v) => setFilter("rider", v)}     placeholder="Search Rider"            icon={<Search   className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
+    <DateFilter key="etaDate" value={filters.etaDate} onChange={(v) => setFilter("etaDate", v)} ariaLabel="Filter by SLA End date" />,
+    <RiderCombobox key="rider" value={filters.rider} onChange={(id) => setFilter("rider", id)} options={riderOptions} />,
     <div key="status" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
       <select
         value={filters.status}
         onChange={(e) => setFilter("status", e.target.value)}
-        className="w-full appearance-none bg-transparent text-xs font-normal leading-[140%] text-text-grey focus:outline-none"
+        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.status ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
       >
         <option value="">Select Status</option>
         {STATUS_FILTER_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
@@ -261,7 +391,7 @@ export default function DashboardPage() {
       <select
         value={filters.orderClass}
         onChange={(e) => setFilter("orderClass", e.target.value)}
-        className="w-full appearance-none bg-transparent text-xs font-normal leading-[140%] text-text-grey focus:outline-none"
+        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.orderClass ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
       >
         <option value="">Select Class</option>
         <option value="Ambient">Ambient</option>
@@ -270,12 +400,12 @@ export default function DashboardPage() {
       </select>
       <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
     </div>,
-    <FilterInput key="paymentSearch" value={filters.paymentSearch} onChange={(v) => setFilter("paymentSearch", v)} placeholder="Search Payment" icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
+    <FilterInput key="paymentAmount" value={amountMin} onChange={setAmountMin} placeholder="Search Amount" icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
     <div key="timelineStatus" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
       <select
         value={filters.timelineStatus}
         onChange={(e) => setFilter("timelineStatus", e.target.value)}
-        className="w-full appearance-none bg-transparent text-xs font-normal leading-[140%] text-text-grey focus:outline-none"
+        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.timelineStatus ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
       >
         <option value="">Select Timelines</option>
         <option value="On Time">On Track</option>
@@ -296,7 +426,33 @@ export default function DashboardPage() {
       <TopBar
         variant="page"
         title="Deliveries"
-        location={{ address: "5th Block, Koramangala, near Jyoti Niva...122002" }}
+        location={(() => {
+          const active = storeList.find(s => s.store_id === activeStoreId);
+          if (!active) return undefined;
+          const chipLabel = [active.name, active.address_line, active.city, active.pincode]
+            .filter(Boolean).join(", ");
+          return {
+            address: chipLabel,
+            dropdownContent: storeList.length <= 1 ? null : (
+              <>
+                <DropdownMenuLabel className="text-xs text-text-grey">Select Store</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {storeList.map(s => {
+                  const label = [s.name, s.address_line, s.city].filter(Boolean).join(", ");
+                  return (
+                    <DropdownMenuItem
+                      key={s.store_id}
+                      onSelect={() => setActiveStoreId(s.store_id)}
+                      className={s.store_id === activeStoreId ? "font-medium text-brand-600" : ""}
+                    >
+                      {label}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </>
+            ),
+          };
+        })()}
         // ?logout=1 marks this as a logout boundary so /signin clears the session
         // (vs. bouncing an already-authenticated visitor straight to /dashboard).
         onLogout={() => router.push("/signin?logout=1")}
@@ -322,19 +478,29 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2">
               <button
                 aria-label="Download"
-                className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-400 text-status-fg"
+                onClick={handleExportOrders}
+                disabled={exporting}
+                className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-400 text-status-fg disabled:opacity-60"
               >
                 <Download className="h-4 w-4" />
               </button>
-              <button
-                onClick={() => setAutoAssign(v => !v)}
-                className="flex h-8 items-center gap-1.5 rounded-md border-[1.5px] border-brand-500 px-3 text-xs font-medium text-brand-500"
-              >
-                Auto assigning orders
-                {autoAssign
-                  ? <Pause className="h-[13px] w-[13px] fill-current" />
-                  : <Play  className="h-[13px] w-[13px] fill-current" />}
-              </button>
+              {(canToggleAutoAssign || autoAssignReadOnly) && (
+                <button
+                  onClick={canToggleAutoAssign ? handleToggleAutoAssign : undefined}
+                  disabled={autoAssignReadOnly || autoAssignBusy}
+                  title={autoAssignReadOnly ? "Only Store Manager or Admin can change this setting" : undefined}
+                  className={`flex h-8 items-center gap-1.5 rounded-md border-[1.5px] px-3 text-xs font-medium disabled:opacity-60 ${
+                    canToggleAutoAssign
+                      ? "border-brand-500 text-brand-500"
+                      : "cursor-not-allowed border-grey-200 text-text-grey opacity-60"
+                  }`}
+                >
+                  Auto assigning orders
+                  {autoAssign
+                    ? <Pause className="h-[13px] w-[13px] fill-current" />
+                    : <Play  className="h-[13px] w-[13px] fill-current" />}
+                </button>
+              )}
             </div>
           </div>
 
@@ -363,9 +529,9 @@ export default function DashboardPage() {
             <DataTable<Order>
               ariaLabel="Deliveries"
               columns={orderColumns}
-              rows={orders}
+              rows={visibleOrders}
               getRowId={(o, i) => `${o.id}-${i}`}
-              onRowClick={(o) => router.push(`/orders/${encodeURIComponent(o.id)}`)}
+              onRowClick={(o) => router.push(`/orders/${encodeURIComponent(o.shipmentId ?? o.id)}`)}
               stickyHeader
               filterRow={orderFilterRow}
               loading={ordersLoading}
@@ -457,7 +623,7 @@ export default function DashboardPage() {
                           <select
                             value={riderEtaFilter}
                             onChange={e => setRiderEtaFilter(e.target.value)}
-                            className="w-full appearance-none bg-transparent text-xs font-normal leading-[140%] text-text-grey focus:outline-none"
+                            className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${riderEtaFilter ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
                           >
                             <option value="">Select ETA</option>
                             {[...new Set(riders.map(r => r.eta).filter((v): v is string => !!v))].map(eta => (
@@ -545,9 +711,14 @@ export default function DashboardPage() {
                 </button>
                 <div className="flex flex-col items-center gap-[3px]">
                   <div className="flex items-center gap-1">
-                    <select className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none">
-                      <option value={10}>10</option>
-                      <option value={25}>25</option>
+                    <select
+                      value={riderPageSize}
+                      onChange={(e) => { setRiderPageSize(Number(e.target.value)); setRiderPage(1); }}
+                      className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none"
+                    >
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
                     </select>
                     <ChevronDown className="pointer-events-none h-[8px] w-[8px] text-text-secondary" />
                   </div>
@@ -561,6 +732,49 @@ export default function DashboardPage() {
         {/* end right card */}
 
       </div>
+
+      {/* Assign / Reassign Rider drawer — opened from the Action column menu. */}
+      <ReassignRiderDrawer
+        open={!!reassignOrder}
+        onOpenChange={(open) => { if (!open) setReassignOrder(null); }}
+        contextLabel={reassignOrder?.contextLabel}
+        isReassignment={reassignOrder?.isReassignment ?? false}
+        onReassigned={async (rider) => {
+          if (!reassignOrder) return;
+          await reassignOrderRider(reassignOrder.id, rider.id);
+          fetchOrders(filters).then(setOrdersData).catch(() => {});
+        }}
+      />
+
+      {/* PRD: confirm dialog for auto-assign toggle (both ON→OFF and OFF→ON). */}
+      <Dialog open={pendingToggle !== null} onOpenChange={(open) => { if (!open) setPendingToggle(null); }}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>
+              {pendingToggle ? "Enable auto-assignment?" : "Pause auto-assignment?"}
+            </DialogTitle>
+            <DialogDescription>
+              {pendingToggle
+                ? "The system will start auto-assigning eligible orders to available riders."
+                : "Orders currently queued for auto-assign will move to Pending Manual Assignment."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <button
+              onClick={() => setPendingToggle(null)}
+              className="rounded-md border border-grey-200 px-4 py-2 text-sm font-medium text-text-secondary hover:bg-grey-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={confirmToggleAutoAssign}
+              className="rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-status-fg hover:bg-brand-600"
+            >
+              Confirm
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -582,6 +796,151 @@ function FilterInput({
     <div className="flex items-center gap-1.5 border-b border-text-grey pb-1">
       <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={cls} />
       {icon}
+    </div>
+  );
+}
+
+// Date filter (Order Time / SLA End): native <input type="date"> so clicking
+// anywhere in the cell opens the browser's calendar dropdown — which defaults to
+// today (today's month, today highlighted) when no date is set. The native
+// picker indicator is hidden in favour of the design's Calendar icon; value is
+// stored/round-tripped as "YYYY-MM-DD" (the API's date_from/date_to format).
+function DateFilter({
+  value, onChange, ariaLabel,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  ariaLabel: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const openPicker = () => {
+    const el = ref.current;
+    if (!el) return;
+    // showPicker() opens the calendar on the first click (vs. needing a second
+    // click on the tiny indicator). Guarded — not in every browser/jsdom.
+    if (typeof el.showPicker === "function") el.showPicker();
+    else el.focus();
+  };
+  return (
+    <div
+      className="flex cursor-pointer items-center gap-1.5 border-b border-text-grey pb-1"
+      onClick={openPicker}
+    >
+      <input
+        ref={ref}
+        type="date"
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`w-full cursor-pointer bg-transparent text-xs leading-[140%] focus:outline-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-date-and-time-value]:text-left ${
+          value ? "font-medium text-text-secondary" : "font-normal text-text-grey"
+        }`}
+      />
+      <Calendar className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+    </div>
+  );
+}
+
+// Rider filter (Deliveries): a searchable combobox. The orders API filters by
+// rider_id (UUID), so a name box is useless — this lists rider NAMES and sends
+// the picked rider's id. The menu renders through a portal because the filter
+// row lives inside the table's overflow-hidden scroll container (would clip).
+function RiderCombobox({
+  value, onChange, options,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  options: { id: string; name: string }[];
+}) {
+  const [open, setOpen]   = useState(false);
+  const [query, setQuery] = useState("");
+  const [rect, setRect]   = useState<{ left: number; top: number; width: number } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const selected = options.find((o) => o.id === value);
+
+  const place = () => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setRect({ left: r.left, top: r.bottom + 4, width: Math.max(r.width, 200) });
+  };
+  const openMenu = () => { place(); setOpen(true); };
+  const choose   = (id: string) => { onChange(id); setQuery(""); setOpen(false); };
+
+  useEffect(() => {
+    if (!open) return;
+    const insideMenu = (t: EventTarget | null) =>
+      t instanceof Element && !!t.closest("[data-rider-menu]");
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current?.contains(e.target as Node) || insideMenu(e.target)) return;
+      setOpen(false);
+    };
+    // Reposition would drift across the table's own scroll; close instead — but
+    // ignore scrolls originating inside the menu's own list.
+    const onScroll = (e: Event) => { if (!insideMenu(e.target)) setOpen(false); };
+    const onResize = () => setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open]);
+
+  // Search-only: the menu appears only once the user types — no full list dump.
+  const q = query.trim().toLowerCase();
+  const filtered = q ? options.filter((o) => o.name.toLowerCase().includes(q)) : [];
+  const showMenu = open && q.length > 0;
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <div className="flex items-center gap-1.5 border-b border-text-grey pb-1">
+        <input
+          value={open ? query : (selected?.name ?? "")}
+          onChange={(e) => { setQuery(e.target.value); if (!open) openMenu(); }}
+          onFocus={openMenu}
+          placeholder="Search Rider"
+          className={`w-full bg-transparent text-xs leading-[140%] placeholder:font-normal placeholder:text-text-grey focus:outline-none ${
+            value ? "font-medium text-text-secondary" : "font-normal text-text-grey"
+          }`}
+        />
+        {value ? (
+          <button type="button" aria-label="Clear rider filter" onClick={() => choose("")}>
+            <X className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+          </button>
+        ) : (
+          <Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+        )}
+      </div>
+      {showMenu && rect && createPortal(
+        <div
+          data-rider-menu
+          style={{ position: "fixed", left: rect.left, top: rect.top, width: rect.width }}
+          className="z-50 max-h-56 overflow-y-auto rounded-md border border-grey-200 bg-card py-1 shadow-lg"
+        >
+          {filtered.length === 0 ? (
+            <div className="px-3 py-2 text-xs text-text-grey">No riders found</div>
+          ) : (
+            filtered.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(o.id)}
+                className={`block w-full truncate px-3 py-1.5 text-left text-xs hover:bg-grey-100 ${
+                  o.id === value ? "font-medium text-brand-600" : "text-text-secondary"
+                }`}
+              >
+                {o.name}
+              </button>
+            ))
+          )}
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
@@ -625,9 +984,9 @@ function Pagination({
             onChange={(e) => onPageSize(Number(e.target.value))}
             className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none"
           >
-            <option value={10}>10</option>
-            <option value={25}>25</option>
+            <option value={20}>20</option>
             <option value={50}>50</option>
+            <option value={100}>100</option>
           </select>
           <ChevronDown className="pointer-events-none h-[8px] w-[8px] text-text-grey" />
         </div>

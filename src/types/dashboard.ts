@@ -63,6 +63,8 @@ export interface OrderItem {
   qty:    number;
   unit?:  string;   // "kg", "pcs", etc.
   price?: number;   // per-item total price ₹
+  image?: string;   // product thumbnail URL (shipment detail items[].image_url)
+  weight?: string;  // per-item weight label, e.g. "500g" (items[].attributes "Weight")
 }
 
 /** Single lifecycle event in an order's timeline */
@@ -214,7 +216,10 @@ export interface FailedDeliveryRow {
 
 /** GET /api/orders  →  Order[] */
 export interface Order {
-  id:               string;   // e.g. "#12456"
+  id:               string;   // display id = saleor_order_id (row key + title)
+  shipmentId?:      string;   // last-mile shipment/fulfillment id — detail/logs/action routes key on THIS, not id
+  deliveryNote?:    string;   // ERP DN code (unified detail) — shown as "DN …" title
+  orderUnavailable?: boolean; // unified detail: order-service hop failed (timeline still present)
   customerName:     string;
   customerPhone:    string;   // customer's contact number (Order details "Number:")
   orderTime:        string;   // display string "16 Jul, 09:03 PM"
@@ -310,7 +315,7 @@ export const DEFAULT_FILTERS: OrderFilters = {
   paymentSearch:  "",
   timelineStatus: "",
   page:           1,
-  pageSize:       10,
+  pageSize:       20,
 };
 
 // ─── Rider management (spec §5.4 / §6) ────────────────────────────────────────
@@ -326,6 +331,7 @@ export interface RiderRow {
   phone:          string;
   warehouse:      string;
   lastPresentOn:  string;   // display "16 Jul 2026 · 09:03 PM"
+  lastPresentDay: string;   // IST calendar day of lastPresentOn (YYYY-MM-DD), "" if none — used by the date filter
   kycStatus:      KycStatus;
   currentStatus:  RiderPresenceStatus;
   punchIn:        string;   // display "09:03 AM" or "-"
@@ -352,7 +358,7 @@ export const DEFAULT_RIDER_FILTERS: RiderRosterFilters = {
   onboarding: "",
   status:     "",
   page:       1,
-  pageSize:   13, // VISUAL-QA (fix D): default roster page size is 13 (spec §5.4 + design).
+  pageSize:   20,
 };
 
 /** Top-of-page KPI strip on Rider management (spec §5.4, 5 cards) */
@@ -371,12 +377,14 @@ export interface RiderCurrentOrder {
   orderId:  string;
   location: string;
   date:     string;
+  dateDay:  string;        // IST day (YYYY-MM-DD) of `date`, "" if none — used by the date filter
   status:   OrderStatus;   // §5.5/§5.11 — Management orders table has a Status Badge column
 }
 
 /** A single row in the rider-detail Management "Attendance" sub-table (§5.5). */
 export interface RiderAttendanceRecord {
   date:         string;   // "16 July, 6 PM"
+  dateDay:      string;   // IST day (YYYY-MM-DD) of `date`, "" if none — used by the date filter
   checkIn:      string;   // "9:02 AM" or "—"
   checkOut:     string;   // "6:05 PM" or "—"
   hoursWorked:  string;   // "9h 3m" (excluding break) or "—"
@@ -386,10 +394,25 @@ export interface RiderAttendanceRecord {
   reason:       string;   // manual-mark reason, or "N/A"
 }
 
+/** GET /admin-dispatch/riders/:id/suspension-history — one history row (§5.4).
+ *  ✅ VERIFIED 2026-06-12: { id, action, reason, actor_user_id, created_at }. */
+export interface SuspensionEvent {
+  id:          string;
+  action:      "SUSPENDED" | "REINSTATED";
+  reason:      string | null;
+  actorUserId: string;
+  createdAt:   string;   // display (IST)
+}
+
 /** GET /api/riders/:id  →  RiderDetail (Port View profile) */
 export interface RiderDetail {
   id:               string;   // display code, e.g. "R-1001" / "RDR-AE9AB99EED"
   uuid?:            string;   // backend uuid (API key for qr-session/attendance writes)
+  // ✅ Available from support-context (verified 2026-06-12)
+  email?:       string;
+  kycStatus?:   KycStatus;
+  suspended?:   boolean;
+  suspendedAt?: string | null;   // display (IST) or null
   name:             string;
   initials:         string;
   phone:            string;
@@ -404,7 +427,8 @@ export interface RiderDetail {
   aadhar:           string;
   accountHolder:    string;
   accountNumber:    string;
-  homeStore:        string;   // §5.5/§5.11 — "Megamart Store, Jagdeep nagar"
+  homeStore:        string;   // §5.5/§5.11 — display NAME, e.g. "FreshTerra Bengaluru Central"
+  homeStoreId?:     string;   // home store CODE (e.g. "STORE-BLR-001") — for the "Change Home store" exclude-current filter
   brand:            string;   // §5.5/§5.11 — "Honda"
   drivingLicense:   string;   // §5.5/§5.11 — "KA0120190012345"
   ifscCode:         string;   // §5.5/§5.11 — "SBIN0001234"

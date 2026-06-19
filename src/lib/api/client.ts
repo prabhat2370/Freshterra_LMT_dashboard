@@ -2,8 +2,8 @@
 // API client — the single place that talks to the consumer-bff.
 //
 // Handles the four transport rules from the API doc (§1):
-//   • Base URL  — NEXT_PUBLIC_API_BASE_URL (https://api.stage.freshterra.in),
-//                 used directly on both client and server (no proxy).
+//   • Base URL  — client: empty → relative /api/v1/* → Next.js proxy (no CORS).
+//                 server: API_PROXY_TARGET → absolute BFF origin (server-to-server).
 //   • Envelope  — every response is { success, data, error }; we return `data`
 //                 on success and throw ApiError(error.code, …) on failure.
 //   • Auth      — attaches `Authorization: Bearer <accessToken>` from the session.
@@ -20,13 +20,22 @@ import {
   ACCESS_KEY,
 } from "@/lib/auth/session";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "https://api.stage.freshterra.in";
+// Client-side: empty string → relative /api/v1/* paths → Next.js proxy (no CORS).
+// Server-side: absolute BFF origin (server-to-server, CORS doesn't apply).
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+
+const SERVER_API_ORIGIN =
+  process.env.API_PROXY_TARGET ?? "https://api.stage.freshterra.in";
 
 // Mock data has been removed from the app — the dashboard runs live-only against
 // the BFF. This constant is kept (hardwired false) so the few call sites that
 // still reference it (auth.ts, auth-gate.tsx) compile unchanged.
 export const USE_MOCK = false;
+
+/** Base URL: client → relative (proxy); server → absolute BFF origin. */
+function baseUrl(): string {
+  return typeof window === "undefined" ? SERVER_API_ORIGIN : API_BASE_URL;
+}
 
 async function getRequestToken(): Promise<string | null> {
   if (typeof window === "undefined") {
@@ -55,7 +64,7 @@ export class ApiError extends Error {
 /** Low-level fetch with Bearer header attached (token resolved per environment). */
 async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
   const token = await getRequestToken();
-  return fetch(`${API_BASE_URL}${path}`, {
+  return fetch(`${baseUrl()}${path}`, {
     cache: "no-store",
     ...init,
     headers: {
@@ -64,6 +73,19 @@ async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
       ...(init?.headers ?? {}),
     },
   });
+}
+
+/**
+ * Fetch a non-JSON response (CSV export, B8) with the Bearer header attached.
+ * No envelope unwrap and no 401-refresh (CSV isn't the `{success,data}` shape) —
+ * the caller handles a non-OK status. Returns the body as a Blob.
+ */
+export async function fetchBlob(path: string): Promise<Blob> {
+  const res = await rawFetch(path);
+  if (!res.ok) {
+    throw new ApiError("EXPORT_FAILED", res.status, `Export failed (${res.status}).`);
+  }
+  return res.blob();
 }
 
 // Single-flight refresh: concurrent 401s share one refresh call.
@@ -109,11 +131,16 @@ async function unwrap<T>(res: Response): Promise<T> {
   if (body && typeof body === "object" && "success" in body) {
     if (body.success) return body.data as T;
     const err = body.error ?? {};
-    throw new ApiError(
-      err.code ?? "UNKNOWN",
-      err.statusCode ?? res.status,
-      err.message ?? `${res.status} ${res.statusText}`,
-    );
+    const code = err.code ?? "UNKNOWN";
+    // C5/PRD: give a permission denial a consistent user-facing message. Action
+    // handlers surface ApiError.message via toast.error(e.message), so this is
+    // the copy the user sees on a rejected CTA. Background reads that tolerate a
+    // 403 (e.g. tier2 breaches for a dispatcher) catch the error and stay silent.
+    const message =
+      code === "INSUFFICIENT_SCOPE"
+        ? "You don't have permission to perform this action."
+        : err.message ?? `${res.status} ${res.statusText}`;
+    throw new ApiError(code, err.statusCode ?? res.status, message);
   }
   // Non-enveloped response (shouldn't happen on the BFF, but stay safe).
   if (!res.ok) throw new ApiError(`HTTP_${res.status}`, res.status, res.statusText);

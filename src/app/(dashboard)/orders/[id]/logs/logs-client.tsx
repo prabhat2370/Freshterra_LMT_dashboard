@@ -70,17 +70,25 @@ export function LogsClient({ orderId, logs }: LogsClientProps) {
   );
 }
 
-// ─── EventLogRow (§3 BUILD, §5.8) ────────────────────────────────────────────
 /**
- * One timeline row: a filled green dot sitting on the CONTINUOUS gutter rail
- * (the rail itself is owned by the <ol> — fix C) and a grey rounded content card
- * (grey-50 fill, no border — fix C). Card content (exact per §5.8):
- *   • Top line: "Order {id}" (body-2-bold) + right-aligned timestamp group
- *     (Clock icon + timestamp <time>, caption, text-grey).
- *   • Second line (left): Person icon + actor; "Rider:" + riderName; optional
- *     "Reason:" + reason.
- *   • Second line (right): StatusBadge.
+ * Saleor global IDs are base64-encoded strings like "VXNlcjozMw--" (User:3w).
+ * Saleor uses "--" as base64 padding instead of "==". Attempt to decode and
+ * return a role label; fall back to the raw value if it isn't a known pattern.
  */
+function sanitizeActor(actor: string): string {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actor)) {
+    return "System";
+  }
+  try {
+    const decoded = atob(actor.replace(/--$/, "==").replace(/-$/, "="));
+    if (decoded.startsWith("User:"))       return "User";
+    if (decoded.startsWith("Dispatcher:")) return "Dispatcher";
+    if (decoded.startsWith("Rider:"))      return "Rider";
+  } catch { /* not base64 — fall through */ }
+  return actor;
+}
+
+// ─── EventLogRow (§3 BUILD, §5.8) ────────────────────────────────────────────
 function EventLogRow({ entry }: { entry: LogEntry }) {
   // VISUAL-QA (fix C): emphasize the "soft" Logs status badges (At Risk / Delayed)
   // as SOLID amber/honey fills per the design's all-solid badge treatment in these
@@ -90,6 +98,8 @@ function EventLogRow({ entry }: { entry: LogEntry }) {
   const emphasis = (SOFT_LOG_STATUSES as readonly string[]).includes(entry.status)
     ? ("solid" as const)
     : undefined;
+
+  const actorLabel = sanitizeActor(entry.actor);
 
   return (
     <li className="flex gap-4">
@@ -124,7 +134,7 @@ function EventLogRow({ entry }: { entry: LogEntry }) {
             <p className="min-w-0 text-xs text-black">
               <span className="inline-flex items-center gap-1 align-middle font-normal leading-[140%] text-black">
                 <CircleUser className="h-4 w-4 shrink-0 text-text-grey" aria-hidden="true" />
-                {entry.actor}
+                {actorLabel}
               </span>
               <span className="mx-2 text-text-grey" aria-hidden="true">·</span>
               <span>

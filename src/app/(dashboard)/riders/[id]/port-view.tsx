@@ -40,11 +40,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FilterTextInput, FilterSelect } from "@/app/(dashboard)/riders/roster-filters";
+import { FilterTextInput, FilterSelect, FilterDateInput } from "@/app/(dashboard)/riders/roster-filters";
 import { RosterPagination } from "@/app/(dashboard)/riders/roster-pagination";
 import { UpdateAttendanceDrawer } from "@/app/(dashboard)/riders/update-attendance-drawer";
 import type { RiderDetail, RiderCurrentOrder, RiderAttendanceRecord } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
+import { loadSession } from "@/lib/auth/session";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { fetchStoreList, assignRiderToStore } from "@/lib/services";
+import type { RawStoreListItem } from "@/lib/api/adapters";
+
+// Order lifecycle states that block a same-day store change (PRD §5.5): a rider
+// mid-delivery can't be reassigned. Terminal/idle states are safe.
+const ACTIVE_ORDER_STATUSES = new Set([
+  "Assigned", "Picked", "Out for Delivery", "Reached Delivery",
+  "Delivery in Progress", "Delivery Attempted",
+]);
 
 type ManagementTab = "orders" | "attendance";
 
@@ -53,45 +65,103 @@ const MANAGEMENT_TABS: { id: ManagementTab; label: string }[] = [
   { id: "attendance", label: "Attendance" },
 ];
 
-// Home-store options for the Actions-card selector. Mock list (the rider's own
-// homeStore is added on top if it isn't already here). TODO(api): GET /api/stores.
-const HOME_STORES = [
-  "Megamart Store, Jagdeep nagar",
-  "FreshTerra Store, Sector 24",
-  "FreshTerra Store, HSR Layout",
-];
-
 export function PortView({ rider }: { rider: RiderDetail }) {
   const [tab, setTab] = React.useState<ManagementTab>("orders");
   const [attendanceOpen, setAttendanceOpen] = React.useState(false);
+  const [canMarkAttendance, setCanMarkAttendance] = React.useState(false);
 
-  // Orders sub-table filter inputs (presentational — same underlined style as the
-  // Rider-management roster; not wired to live filtering, §3/§5 server-query gap).
+  React.useEffect(() => {
+    const role = loadSession()?.role;
+    // PRD: Dispatcher = can act; Operations/Admin (operations_manager, support_viewer) = view-only NO CTAs
+    setCanMarkAttendance(
+      role !== null &&
+      role !== undefined &&
+      role !== "operations_manager" &&
+      role !== "support_viewer"
+    );
+  }, []);
+
+  // Change Home store for today (B5/C3). Stores come from GET /rider/stores;
+  // omitting valid_until on assign-to-store makes the change auto-revert at IST
+  // EOD ("for today"). PRD: disabled while the rider has an active order.
+  const router = useRouter();
+  const [stores, setStores] = React.useState<RawStoreListItem[]>([]);
+  const [selectedStore, setSelectedStore] = React.useState("");
+  const [changingStore, setChangingStore] = React.useState(false);
+  React.useEffect(() => {
+    fetchStoreList().then(setStores).catch(() => setStores([]));
+  }, []);
+  const hasActiveOrder = rider.currentOrders.some((o) => ACTIVE_ORDER_STATUSES.has(o.status));
+  // Active stores the rider can switch TO (current home store excluded — PRD).
+  // Match on the home store CODE (homeStore is now the display NAME).
+  const homeStoreId = rider.homeStoreId ?? rider.homeStore;
+  const storeOptions = stores.filter((s) => s.active && s.store_id !== homeStoreId);
+  const handleChangeStore = async () => {
+    if (!selectedStore) return;
+    setChangingStore(true);
+    try {
+      await assignRiderToStore(rider.uuid ?? rider.id, selectedStore); // no valid_until → today only
+      toast.success("Home store changed for today.");
+      setSelectedStore("");
+      router.refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't change home store.");
+    } finally {
+      setChangingStore(false);
+    }
+  };
+
+  // Orders sub-table filters. The order list is fetched whole (rider.currentOrders),
+  // so all four filters apply client-side (Delivery Note substring, Location/Status
+  // exact, Date by IST day). Any filter change resets to page 1.
   const [orderFilters, setOrderFilters] = React.useState({
     note: "",
     location: "",
     date: "",
     status: "",
   });
-  const setOrderFilter = (key: keyof typeof orderFilters, value: string) =>
+  const setOrderFilter = (key: keyof typeof orderFilters, value: string) => {
     setOrderFilters((prev) => ({ ...prev, [key]: value }));
+    setOrderPage(1);
+  };
   const locationOptions = Array.from(new Set(rider.currentOrders.map((o) => o.location)));
   const statusOptions = Array.from(new Set(rider.currentOrders.map((o) => o.status)));
 
+  const filteredOrders = rider.currentOrders.filter((o) => {
+    const note = orderFilters.note.trim().toLowerCase();
+    const noteHit =
+      !note ||
+      o.orderId.toLowerCase().includes(note) ||
+      o.orderId.slice(-4).toLowerCase().includes(note.replace(/^#/, ""));
+    return (
+      noteHit &&
+      (!orderFilters.location || o.location === orderFilters.location) &&
+      (!orderFilters.status || o.status === orderFilters.status) &&
+      (!orderFilters.date || o.dateDay === orderFilters.date)
+    );
+  });
+
   // Client-side pagination for the orders sub-table (matches the Rider-management
-  // RosterPagination control). Default 5 rows/page (design).
+  // RosterPagination control).
   const [orderPage, setOrderPage] = React.useState(1);
-  const [orderPageSize, setOrderPageSize] = React.useState(5);
-  const pagedOrders = rider.currentOrders.slice(
+  const [orderPageSize, setOrderPageSize] = React.useState(20);
+  const pagedOrders = filteredOrders.slice(
     (orderPage - 1) * orderPageSize,
     orderPage * orderPageSize,
   );
 
-  // Attendance sub-table: a date filter input + client-side pagination.
-  const [attDateFilter, setAttDateFilter] = React.useState("");
+  // Attendance sub-table: date filter (by IST day) + client-side pagination.
+  const [attDateFilter, setAttDateFilterRaw] = React.useState("");
   const [attPage, setAttPage] = React.useState(1);
-  const [attPageSize, setAttPageSize] = React.useState(5);
-  const pagedAttendance = rider.attendanceHistory.slice(
+  const [attPageSize, setAttPageSize] = React.useState(20);
+  const setAttDateFilter = (v: string) => {
+    setAttDateFilterRaw(v);
+    setAttPage(1);
+  };
+  const filteredAttendance = rider.attendanceHistory.filter(
+    (a) => !attDateFilter || a.dateDay === attDateFilter,
+  );
+  const pagedAttendance = filteredAttendance.slice(
     (attPage - 1) * attPageSize,
     attPage * attPageSize,
   );
@@ -121,13 +191,11 @@ export function PortView({ rider }: { rider: RiderDetail }) {
 
   // Only the Date column carries a filter input (DD-MM-YYYY); the rest are null.
   const attendanceFilterRow: (React.ReactNode | null)[] = [
-    <FilterTextInput
+    <FilterDateInput
       key="a-date"
       value={attDateFilter}
       onChange={setAttDateFilter}
-      placeholder="DD-MM-YYYY"
       ariaLabel="Filter attendance by date"
-      icon="calendar"
     />,
     null,
     null,
@@ -155,7 +223,7 @@ export function PortView({ rider }: { rider: RiderDetail }) {
           // Caption / Manrope Regular 12px / 140% / #0D3D9A per Figma.
           className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         >
-          {row.orderId}
+          #{row.orderId.slice(-4).toUpperCase()}
         </Link>
       ),
     },
@@ -163,8 +231,13 @@ export function PortView({ rider }: { rider: RiderDetail }) {
       id: "location",
       header: "Location",
       width: "30%",
-      // Figma: fixed 108×20px pill, centered (Out for Delivery=blue, In Store=green).
-      cell: (row) => <StatusBadge status={row.location as BadgeStatus} className="w-[108px]" />,
+      // The delivery address (plain text) — NOT a status. (Was wrongly rendered
+      // through StatusBadge, which boxed the address in a status pill.)
+      cell: (row) => (
+        <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
+          {row.location || "—"}
+        </span>
+      ),
     },
     {
       id: "date",
@@ -205,13 +278,11 @@ export function PortView({ rider }: { rider: RiderDetail }) {
       ariaLabel="Filter by location"
       options={locationOptions}
     />,
-    <FilterTextInput
+    <FilterDateInput
       key="f-date"
       value={orderFilters.date}
       onChange={(v) => setOrderFilter("date", v)}
-      placeholder="DD-MM-YYYY"
-      ariaLabel="Filter by date"
-      icon="calendar"
+      ariaLabel="Filter orders by date"
     />,
     <FilterSelect
       key="f-status"
@@ -322,13 +393,13 @@ export function PortView({ rider }: { rider: RiderDetail }) {
                       <RosterPagination
                         page={orderPage}
                         pageSize={orderPageSize}
-                        totalCount={rider.currentOrders.length}
+                        totalCount={filteredOrders.length}
                         onPageChange={setOrderPage}
                         onPageSizeChange={(s) => {
                           setOrderPageSize(s);
                           setOrderPage(1);
                         }}
-                        pageSizeOptions={[5, 10]}
+                        pageSizeOptions={[20, 50, 100]}
                         ariaLabel="Rider orders pagination"
                       />
                     }
@@ -359,13 +430,13 @@ export function PortView({ rider }: { rider: RiderDetail }) {
                       <RosterPagination
                         page={attPage}
                         pageSize={attPageSize}
-                        totalCount={rider.attendanceHistory.length}
+                        totalCount={filteredAttendance.length}
                         onPageChange={setAttPage}
                         onPageSizeChange={(s) => {
                           setAttPageSize(s);
                           setAttPage(1);
                         }}
-                        pageSizeOptions={[5, 10]}
+                        pageSizeOptions={[20, 50, 100]}
                         ariaLabel="Rider attendance pagination"
                       />
                     }
@@ -424,47 +495,62 @@ export function PortView({ rider }: { rider: RiderDetail }) {
           <Card className="rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <h2 className="mb-4 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">Actions</h2>
             <div className="flex flex-col gap-3">
-              {/* Mark Attendance — outline, 1.5px forest-green border, 40px tall */}
-              <Button
-                type="button"
-                variant="outline"
-                className="h-10 w-full rounded-md border-[1.5px] border-[#18532F] text-[14px] font-bold leading-[16px] tracking-[0%] text-[#18532F] hover:bg-[#18532F]/5"
-                onClick={() => setAttendanceOpen(true)}
-              >
-                Mark Attendance
-              </Button>
+              {/* Mark Attendance — lm_store_manager | lm_ops_admin only */}
+              {canMarkAttendance && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 w-full rounded-md border-[1.5px] border-[#18532F] text-[14px] font-bold leading-[16px] tracking-[0%] text-[#18532F] hover:bg-[#18532F]/5"
+                  onClick={() => setAttendanceOpen(true)}
+                >
+                  Mark Attendance
+                </Button>
+              )}
 
-              {/* Home Store selector */}
-              <div className="flex flex-col gap-2">
-                <span className="text-[14px] font-medium leading-[16px] text-black">
-                  Home Store:
-                </span>
-                <Select defaultValue={rider.homeStore}>
-                  <SelectTrigger className="h-10 w-full text-[14px]">
-                    <SelectValue placeholder="Select home store" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {HOME_STORES.includes(rider.homeStore)
-                      ? null
-                      : (
-                        <SelectItem value={rider.homeStore}>{rider.homeStore}</SelectItem>
-                      )}
-                    {HOME_STORES.map((store) => (
-                      <SelectItem key={store} value={store}>
-                        {store}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {/* Home Store selector — lm_store_manager | lm_ops_admin only */}
+              {canMarkAttendance && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-[14px] font-medium leading-[16px] text-black">
+                    Home Store:
+                  </span>
+                  <Select value={selectedStore} onValueChange={setSelectedStore} disabled={hasActiveOrder}>
+                    <SelectTrigger
+                      className="h-10 w-full text-[14px]"
+                      title={hasActiveOrder ? "Cannot change store while rider has active orders." : undefined}
+                    >
+                      <SelectValue placeholder="Select home store" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {storeOptions.map((s) => (
+                        <SelectItem key={s.store_id} value={s.store_id}>
+                          {s.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    onClick={handleChangeStore}
+                    disabled={!selectedStore || changingStore || hasActiveOrder}
+                    title={hasActiveOrder ? "Cannot change store while rider has active orders." : undefined}
+                    className="h-10 w-full rounded-md bg-[#18532F] text-[14px] font-bold leading-[16px] tracking-[0%] text-white hover:bg-[#18532F]/90 disabled:opacity-60"
+                  >
+                    {changingStore ? "Changing…" : "Change Home store for today"}
+                  </Button>
+                  {/* §5.5: explain WHY the control is disabled (was silent — only
+                      the button carried a hover tooltip). */}
+                  {hasActiveOrder && (
+                    <p className="text-xs text-text-grey">
+                      Cannot change store while the rider has active orders.
+                    </p>
+                  )}
+                </div>
+              )}
 
-              {/* Change Home store for today — filled dark-green primary button */}
-              <Button
-                type="button"
-                className="h-10 w-full rounded-md bg-[#18532F] text-[14px] font-bold leading-[16px] tracking-[0%] text-white hover:bg-[#18532F]/90"
-              >
-                Change Home store for today
-              </Button>
+              {/* Fallback — no actions available for this role */}
+              {!canMarkAttendance && (
+                <p className="text-center text-xs text-text-grey">No actions available</p>
+              )}
             </div>
           </Card>
         </div>
@@ -475,10 +561,13 @@ export function PortView({ rider }: { rider: RiderDetail }) {
       <UpdateAttendanceDrawer
         open={attendanceOpen}
         onOpenChange={setAttendanceOpen}
-        // qr-session/attendance writes key on the backend uuid, not the display
-        // code; fall back to id for mock data (which has no separate uuid).
+        // mark-present keys on the backend uuid, not the display code.
         riderId={rider.uuid ?? rider.id}
         riderName={rider.name}
+        // Re-pull the profile so Today's Attendance reflects the new check-in.
+        // (Round-trip pending stage verification — mark-present is geofence, which
+        // the contract treats as distinct from the attendance session.)
+        onUpdated={() => router.refresh()}
       />
     </main>
   );

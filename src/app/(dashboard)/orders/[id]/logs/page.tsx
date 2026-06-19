@@ -40,9 +40,11 @@ export default async function OrderLogsPage({ params }: OrderLogsPageProps) {
   const order = await fetchOrderById(id);
   if (!order) notFound();
 
-  // §5.8 data: LogEntry[] via the canonical service accessor (matches the type
-  // 1:1, no gap — see §5.8 "Data fields vs LogEntry — MATCHES").
-  const logs = await fetchOrderLogs(order.id);
+  // §5.8 data: LogEntry[] via the canonical service accessor. The logs endpoint
+  // (and the back-link to the detail route) key on the SHIPMENT id, not the
+  // display order code — `id` is already the shipment id from the route.
+  const shipmentId = order.shipmentId ?? id;
+  const logs = await fetchOrderLogs(shipmentId);
 
-  return <LogsClient orderId={order.id} logs={logs} />;
+  return <LogsClient orderId={shipmentId} logs={logs} />;
 }

@@ -52,7 +52,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
       <TopBar
         variant="detail"
         backHref="/dashboard" // §5.2 back-arrow → Express Hub (layout contract)
-        title={`DN ${order.id}`} // §5.2 "DN #12456"
+        title={`DN ${order.deliveryNote ?? `#${(order.shipmentId ?? order.id).slice(-4).toUpperCase()}`}`} // §5.2 "DN #12456" — real ERP DN when present
         badges={
           <>
             {/* §5.2: monitoring badge (At Risk amber) + status badge (Out for
@@ -90,10 +90,14 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                 { label: "Number:", value: order.customerPhone },
                 {
                   label: "Location:",
-                  value: order.fullAddress,
+                  value: order.fullAddress || "—",
                   // §5.2: Location is a clickable link → Google Maps (new tab),
-                  // searching the full delivery address.
-                  href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.fullAddress)}`,
+                  // searching the full delivery address. Only linked when an
+                  // address is present (no API geo-coords on this payload) — an
+                  // empty address would otherwise open a blank "?query=" map.
+                  href: order.fullAddress
+                    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.fullAddress)}`
+                    : undefined,
                 },
               ].map(({ label, value, href }) => (
                 <div key={label} className="min-w-0 shrink-0" style={{ width: "289.22px" }}>
@@ -184,13 +188,22 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                   key={`${item.name}-${i}`}
                   className="flex h-[53px] items-center justify-between border-b border-grey-200 last:border-b-0"
                 >
-                  {/* Left: thumbnail placeholder + name + qty */}
+                  {/* Left: product thumbnail (items[].image_url) + name + qty */}
                   <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 shrink-0 rounded-md bg-grey-100" aria-hidden="true" />
+                    {item.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="h-9 w-9 shrink-0 rounded-md object-cover"
+                      />
+                    ) : (
+                      <div className="h-9 w-9 shrink-0 rounded-md bg-grey-100" aria-hidden="true" />
+                    )}
                     <div className="flex flex-col gap-0.5">
                       <span className="text-[14px] font-medium leading-[16px] tracking-[0px] text-black">{item.name}</span>
                       <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
-                        Qty: {item.qty}{item.unit ? ` ${item.unit}` : ""}
+                        Qty: {item.qty}{item.weight ? ` · ${item.weight}` : ""}
                       </span>
                     </div>
                   </div>
@@ -283,7 +296,10 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
               Assign/Reassign trigger to Dev B's ReassignRiderDrawer
               (post-merge supervisor wiring). */}
           <OrderActions
-            orderId={order.id}
+            // Assign keys on the last-mile shipment UUID (POST /shipments/:id/assign
+            // → "uuid is expected"), NOT the base64 Saleor order id. Mirror the
+            // detail/logs links above, which already use shipmentId ?? id.
+            orderId={order.shipmentId ?? order.id}
             riderName={order.rider?.name ?? null}
           />
 
@@ -300,7 +316,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                 variant="outline"
                 className="h-10 w-full rounded-[6px] border-brand-500 px-4 font-bold text-brand-500 hover:bg-brand-50"
               >
-                <Link href={`/orders/${encodeURIComponent(order.id)}/logs`}>
+                <Link href={`/orders/${encodeURIComponent(order.shipmentId ?? order.id)}/logs`}>
                   Detail Log
                   <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
                 </Link>

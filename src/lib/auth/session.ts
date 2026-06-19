@@ -16,7 +16,8 @@ export type StaffRole =
   | "lm_dispatcher"
   | "lm_store_manager"
   | "lm_ops_admin"
-  | "support_viewer";
+  | "support_viewer"
+  | "operations_manager";
 
 /** The roles that may use this dashboard (B-13: anything else has no access). */
 const STAFF_ROLES: readonly StaffRole[] = [
@@ -24,6 +25,7 @@ const STAFF_ROLES: readonly StaffRole[] = [
   "lm_store_manager",
   "lm_ops_admin",
   "support_viewer",
+  "operations_manager",
 ];
 
 export function isStaffRole(role: unknown): role is StaffRole {

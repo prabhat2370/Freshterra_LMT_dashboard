@@ -17,10 +17,14 @@ export const ENDPOINTS = {
   authRefresh: "/api/v1/auth/refresh",       // POST { refreshToken }
   authLogout:  "/api/v1/auth/logout",        // POST
 
+  // ── Store directory ─────────────────────────────────────────────────────────
+  storeList: "/api/v1/rider/stores",         // GET ?lat,lng,active — returns { items: [{ store_id, name, address_line, city, state, pincode, … }] }
+
   // ── Deliveries board (§4.2) ─────────────────────────────────────────────────
   shipments:           "/api/v1/admin-dispatch/shipments",                                    // GET ?tab,store_id,page,page_size[,q,delivery_address,rider_id,state 🆕]
   autoAllocation:      (storeId: string) => `/api/v1/admin-dispatch/auto-allocation/${encodeURIComponent(storeId)}`, // PATCH { enabled }
   storePresence:       (storeId: string) => `/api/v1/admin-dispatch/stores/${encodeURIComponent(storeId)}/presence`,  // GET (riders panel + Load)
+  storeSummary:        (storeId: string) => `/api/v1/admin-dispatch/stores/${encodeURIComponent(storeId)}/summary`,   // GET ?date (B1 KPI tiles)
   syncFailures:        "/api/v1/admin-dispatch/sync-failures",                                 // GET
   syncFailureRetry:    (saleorOrderId: string) => `/api/v1/admin-dispatch/sync-failures/${encodeURIComponent(saleorOrderId)}/retry`, // POST
   breachesTier1:       "/api/v1/admin-dispatch/breaches/tier1",                                // GET
@@ -30,6 +34,7 @@ export const ENDPOINTS = {
 
   // ── Order details (§4.3) ────────────────────────────────────────────────────
   dispatchQueue:        (storeId: string) => `/api/v1/admin-lm/stores/${encodeURIComponent(storeId)}/dispatch-queue`,        // GET
+  shipmentById:         (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}`,        // GET unified detail (B2; last-mile timeline + order block)
   shipmentLogs:         (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}/logs`,   // GET (Order Timeline / Detail Log)
   ridersAvailable:      "/api/v1/admin-dispatch/riders/available",                              // GET ?storeId (assign dropdown)
   shipmentAssign:       (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}/assign`, // POST { rider_id }
@@ -46,11 +51,13 @@ export const ENDPOINTS = {
   riderAssignToStore:     (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/assign-to-store`,    // POST { store_id, reason? }
   riderReturnHome:        (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/return-home`,        // POST
   riderForceReset:        (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/force-reset`,        // POST { reason }
+  riderMarkPresent:       (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/mark-present`,       // POST { store_id, reason? } (B11 — session-less geofence check-in)
 
   // ── User details / rider profile (§4.5) ─────────────────────────────────────
   riderSupportContext: (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/support-context`,       // GET (profile + recent events)
   riderAttendance:     (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/attendance`,            // GET ?from,to,page,page_size
   riderShipments:      (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/shipments`,             // GET 🆕 not-on-stage (rider order history)
+  riderStats:          (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/stats`,                 // GET ?window=30d (B3 perf tiles)
   riderEvents:         (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/events`,                // GET ?type,from,to,page,page_size
   storeAttendance:     (storeId: string) => `/api/v1/admin-dispatch/stores/${encodeURIComponent(storeId)}/attendance`,  // GET ?date (rollup)
   qrSessionIssue:      (riderId: string) => `/api/v1/admin-dispatch/qr-sessions/riders/${encodeURIComponent(riderId)}`, // POST { store_id, valid_until? }

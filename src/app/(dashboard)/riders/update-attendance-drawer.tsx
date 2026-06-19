@@ -32,6 +32,18 @@ function extractHM(val: string): { h: number; m: number } | null {
   return { h, m };
 }
 
+/** Parse a "DD/MM/YYYY, HH:MM AM/PM" value (DateTimePicker output) to a Date. */
+function parseDateTime(val: string): Date | null {
+  const m = val.match(/^(\d{2})\/(\d{2})\/(\d{4}),\s*(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return null;
+  let h = parseInt(m[4], 10);
+  const min = parseInt(m[5], 10);
+  const ap = m[6].toUpperCase();
+  if (ap === "PM" && h !== 12) h += 12;
+  if (ap === "AM" && h === 12) h = 0;
+  return new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10), h, min);
+}
+
 function workedDuration(punchIn: string, punchOut: string): string | null {
   if (!punchIn || !punchOut) return null;
   const inT = extractHM(punchIn);
@@ -334,19 +346,38 @@ export function UpdateAttendanceDrawer({
   const [punchOut, setPunchOut] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  // §5.6 inline validation errors (Punch In required, Punch Out optional but must
+  // be after Punch In, Reason required).
+  const [errors, setErrors] = React.useState<{ punchIn?: string; punchOut?: string; reason?: string }>({});
 
   React.useEffect(() => {
     if (!open) {
       setPunchIn("");
       setPunchOut("");
       setReason("");
+      setErrors({});
     }
   }, [open]);
 
-  const duration = workedDuration(punchIn, punchOut);
   const remaining = ATTENDANCE_REASON_MAX - reason.length;
 
   const handleSubmit = async () => {
+    // §5.6 validation — surface inline errors instead of submitting bad input.
+    const next: { punchIn?: string; punchOut?: string; reason?: string } = {};
+    if (!punchIn) next.punchIn = "Please enter a punch-in time.";
+    if (!reason.trim()) next.reason = "Please enter a reason for the manual update.";
+    if (punchIn && punchOut) {
+      const pin = parseDateTime(punchIn);
+      const pout = parseDateTime(punchOut);
+      if (pin && pout && pout.getTime() <= pin.getTime()) {
+        next.punchOut = "Check-out time must be after check-in time.";
+      }
+    }
+    if (Object.keys(next).length > 0) {
+      setErrors(next);
+      return;
+    }
+    setErrors({});
     setSubmitting(true);
     const draft: AttendanceDraft = { riderId, riderName, punchInTime: punchIn, punchOutTime: punchOut, reason };
     try {
@@ -388,7 +419,7 @@ export function UpdateAttendanceDrawer({
             type="button"
             onClick={handleSubmit}
             className="h-10 w-[163px] rounded-[6px] bg-brand-500 px-4 font-bold text-[#fcfaf5] hover:bg-brand-400"
-            disabled={submitting || !punchIn || !punchOut}
+            disabled={submitting}
           >
             {submitting ? "Updating…" : "Update"}
           </Button>
@@ -418,9 +449,12 @@ export function UpdateAttendanceDrawer({
             <DateTimePicker
               id="punch-in"
               value={punchIn}
-              onChange={setPunchIn}
+              onChange={(v) => { setPunchIn(v); setErrors((e) => ({ ...e, punchIn: undefined })); }}
               placeholder="Select Punch In Time"
             />
+            {errors.punchIn && (
+              <span className="text-xs text-status-breach">{errors.punchIn}</span>
+            )}
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor="punch-out" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
@@ -429,9 +463,12 @@ export function UpdateAttendanceDrawer({
             <DateTimePicker
               id="punch-out"
               value={punchOut}
-              onChange={setPunchOut}
+              onChange={(v) => { setPunchOut(v); setErrors((e) => ({ ...e, punchOut: undefined })); }}
               placeholder="Select Punch Out Time"
             />
+            {errors.punchOut && (
+              <span className="text-xs text-status-breach">{errors.punchOut}</span>
+            )}
           </div>
         </div>
 
@@ -444,17 +481,22 @@ export function UpdateAttendanceDrawer({
             id="attendance-reason"
             value={reason}
             maxLength={ATTENDANCE_REASON_MAX}
-            onChange={(e) => setReason(e.target.value)}
+            onChange={(e) => { setReason(e.target.value); setErrors((er) => ({ ...er, reason: undefined })); }}
             placeholder={`Enter reason for manual attendance update (max ${ATTENDANCE_REASON_MAX} characters)`}
             className="min-h-[96px] border-grey-200 text-sm"
             aria-describedby="attendance-reason-counter"
           />
-          <span
-            id="attendance-reason-counter"
-            className={cn("self-end text-xs", remaining === 0 ? "text-status-breach" : "text-text-grey")}
-          >
-            {reason.length}/{ATTENDANCE_REASON_MAX}
-          </span>
+          <div className="flex items-center justify-between">
+            {errors.reason ? (
+              <span className="text-xs text-status-breach">{errors.reason}</span>
+            ) : <span />}
+            <span
+              id="attendance-reason-counter"
+              className={cn("text-xs", remaining === 0 ? "text-status-breach" : "text-text-grey")}
+            >
+              {reason.length}/{ATTENDANCE_REASON_MAX}
+            </span>
+          </div>
         </div>
       </div>
     </SideDrawer>

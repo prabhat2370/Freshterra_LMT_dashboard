@@ -25,11 +25,18 @@
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export interface LocationSelectorData {
   /** Truncated address shown in the chip (§3 LocationSelector). */
   address: string;
-  /** Optional click handler. Pure-display in design (OQ-4) — unwired by default. */
+  /** When provided the chip becomes a DropdownMenuTrigger; content is rendered inside. */
+  dropdownContent?: React.ReactNode;
+  /** Optional click handler (used when no dropdownContent). */
   onClick?: () => void;
 }
 
@@ -150,23 +157,41 @@ export function TopBar({
       {/* Right: location selector + actions + logout */}
       <div className="flex shrink-0 items-center gap-2">
         {location && (
-          <button
-            type="button"
-            onClick={location.onClick}
-            // Pure-display in design (OQ-4): when no onClick is given, it is a
-            // non-interactive chip but kept as a button for future wiring.
-            className={cn(
-              // VISUAL-QA (RM-08): chip is text + chevron only (gap 5) — the
-              // leading location-pin icon is NOT in the design; removed.
-              "flex h-[33px] items-center gap-[5px] rounded-[length:var(--radius-chip)]",
-              "border border-grey-200 bg-background px-3",
-              "transition-colors hover:bg-grey-50",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-            )}
-          >
-            <span className="max-w-[262px] truncate text-xs font-normal leading-[140%] text-black">{location.address}</span>
-            <ChevronDown className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
-          </button>
+          location.dropdownContent ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex h-[33px] items-center gap-[5px] rounded-[length:var(--radius-chip)]",
+                    "border border-grey-200 bg-background px-3",
+                    "transition-colors hover:bg-grey-50",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+                  )}
+                >
+                  <span className="text-xs font-normal leading-[140%] text-black">{location.address}</span>
+                  <ChevronDown className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[220px]">
+                {location.dropdownContent}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <button
+              type="button"
+              onClick={location.onClick}
+              className={cn(
+                "flex h-[33px] items-center gap-[5px] rounded-[length:var(--radius-chip)]",
+                "border border-grey-200 bg-background px-3",
+                "transition-colors hover:bg-grey-50",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+              )}
+            >
+              <span className="text-xs font-normal leading-[140%] text-black">{location.address}</span>
+              <ChevronDown className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
+            </button>
+          )
         )}
 
         {actions}

@@ -13,7 +13,7 @@
 // — they no longer fall back to mock.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { apiRequest, buildQuery, ApiError } from "@/lib/api/client";
+import { apiRequest, buildQuery, ApiError, fetchBlob } from "@/lib/api/client";
 import { ENDPOINTS } from "@/lib/api/endpoints";
 import {
   adaptShipment,
@@ -21,10 +21,13 @@ import {
   adaptRidersPage,
   adaptAvailableRider,
   adaptShipmentLogs,
+  adaptShipmentDetail,
+  adaptRiderStats,
   adaptRiderShipment,
-  adaptPresencePage,
   adaptPresenceCounts,
+  adaptPresenceRider,
   adaptSupportContext,
+  adaptRiderAsDetail,
   adaptAttendance,
   applyConfigVersions,
   adaptTransitionInfo,
@@ -39,13 +42,19 @@ import {
   adaptDispatchAuditRow,
   adaptOverrideFrequencyRow,
   adaptFailedDeliveryRow,
+  adaptSuspensionEvent,
   ORDER_TAB_API,
+  ORDER_STATUS_TO_API,
   SETTINGS_CONFIG_KEYS,
   type RawShipment,
   type RawShipmentsPage,
+  type RawRider,
   type RawRidersPage,
   type RawAvailableRider,
   type RawShipmentLogs,
+  type RawShipmentDetail,
+  type RawStoreSummary,
+  type RawRiderStats,
   type RawRiderShipments,
   type RawPresencePage,
   type RawSupportContext,
@@ -63,6 +72,10 @@ import {
   type RawDispatchAuditRow,
   type RawOverrideFrequencyRow,
   type RawFailedDeliveryRow,
+  type RawSuspensionHistoryPage,
+  type RawStoreList,
+  type RawStoreListItem,
+  storeAddress,
 } from "@/lib/api/adapters";
 import { loadSession, storeIdsFromToken, ACCESS_KEY } from "@/lib/auth/session";
 import { DEFAULT_DISPATCH_SETTINGS } from "@/types/dashboard";
@@ -94,21 +107,32 @@ import type {
   DispatchAuditRow,
   OverrideFrequencyRow,
   FailedDeliveryRow,
+  SuspensionEvent,
 } from "@/types/dashboard";
 
 // ─── Deliveries board (§4.2) ─────────────────────────────────────────────────
 
 /**
- * Deliveries KPI tiles. No summary endpoint (§6 #1), so DERIVED from:
- *   • ordersToday / completionPct → /shipments tab=all & tab=done totals.
- *   • ordersAtRisk → /breaches/tier1 (count of items; no pagination wrapper).
- *   • breaches    → /breaches/tier2 (role-gated to manager+; a dispatcher gets
- *     403 → falls back to 0).
- *   • active / idle / inactive riders → store presence section counts
- *     (active = out-for-delivery + returning, idle = in-store available,
- *     inactive = offline/location-unknown). Interpretation — confirm w/ design.
+ * Deliveries KPI tiles (B1). Order/completion tiles come from GET
+ * /stores/:id/summary (ordersToday = shipments.created, completionPct =
+ * completion_rate), with /shipments as fallback; at-risk/breaches from
+ * /breaches/tier1·tier2 (manager+; dispatcher → 403 → 0).
  *
- * Order-side values can't be deeply verified yet (stage store has 0 shipments).
+ * The three RIDER tiles follow the PRD's 3-dimensional shift model (PRD1):
+ * Shift Status (Active/Inactive), Workload (Idle/Busy, only when Active),
+ * Location (In-Store/Ongoing/Returning, only when Active). So:
+ *   • Active Riders   = riders ON SHIFT (Idle + Busy) → summary.riders.active,
+ *       fallback to presence on-shift sections (in_store + out_for_delivery +
+ *       returning). NOTE: includes in-store idle riders — Active ⊇ Idle.
+ *   • Idle Riders     = Active AND idle workload → presence in_store (in store,
+ *       no active delivery). A subset of Active.
+ *   • Inactive Riders = OFF shift (break / auto-inactive / shift-ended / flagged)
+ *       → presence other + location_issue.
+ * These are SHIFT/session concepts — deliberately NOT the roster
+ * (active_shipments_count / suspended), which counts registered riders
+ * regardless of shift state (suspended = admin ban ≠ Inactive shift status).
+ * On staging these read ~0 when no rider is checked in — that is PRD-accurate,
+ * not a bug. Each source is independently catch-guarded.
  */
 export async function fetchMetrics(): Promise<DashboardMetrics> {
   const storeId = await sessionStoreId();
@@ -119,7 +143,10 @@ export async function fetchMetrics(): Promise<DashboardMetrics> {
   const breachCount = async (path: string) =>
     (await apiRequest<{ items?: unknown[] }>(path)).items?.length ?? 0;
 
-  const [allOrders, doneOrders, tier1, tier2, presence] = await Promise.all([
+  const [summary, allOrders, doneOrders, tier1, tier2, presence] = await Promise.all([
+    storeId
+      ? apiRequest<RawStoreSummary>(ENDPOINTS.storeSummary(storeId)).catch(() => null)
+      : Promise.resolve(null),
     shipTotal("all").catch(() => 0),
     shipTotal("done").catch(() => 0),
     breachCount(ENDPOINTS.breachesTier1).catch(() => 0),
@@ -129,33 +156,94 @@ export async function fetchMetrics(): Promise<DashboardMetrics> {
       : Promise.resolve(null),
   ]);
 
+  const s = summary?.shipments ?? undefined;
+  const rd = summary?.riders ?? undefined;
   const c = presence?.counts ?? {};
+  const derivedCompletion = allOrders > 0 ? Math.round((doneOrders / allOrders) * 100) : 0;
+
+  // PRD shift model — "Active" spans every on-shift location bucket (in_store
+  // idle + out_for_delivery busy + returning), so it stays ≥ Idle.
+  const onShift = (c.in_store ?? 0) + (c.out_for_delivery ?? 0) + (c.returning ?? 0);
+
   return {
-    ordersToday:    allOrders,
-    completionPct:  allOrders > 0 ? Math.round((doneOrders / allOrders) * 100) : 0,
+    ordersToday:    s?.created ?? allOrders,
+    completionPct:  s?.completion_rate != null ? Math.round(s.completion_rate * 100) : derivedCompletion,
     ordersAtRisk:   tier1,
     breaches:       tier2,
-    activeRiders:   (c.out_for_delivery ?? 0) + (c.returning ?? 0),
+    activeRiders:   rd?.active ?? onShift,
     idleRiders:     c.in_store ?? 0,
     inactiveRiders: (c.other ?? 0) + (c.location_issue ?? 0),
   };
 }
 
+/** Shared board query params — used by fetchOrders AND exportOrdersCsv so the
+ *  CSV is exactly the current view. The "Order date" filter picks a single day
+ *  → date_from = date_to (A2/§0b). ("SLA End" date has no API param — inert.)
+ *  The board's native date inputs already emit "YYYY-MM-DD" (the API format). */
+function orderQueryParams(filters: OrderFilters): Record<string, unknown> {
+  const day = filters.orderDate || undefined;
+  return {
+    // API requires kebab-case tab ("To Assign" → "to-assign"). REQUIRED param.
+    tab:              ORDER_TAB_API[filters.tab] ?? "all",
+    q:                filters.orderId,
+    delivery_address: filters.address,
+    rider_id:         filters.rider,
+    // The "Select Status" dropdown offers DISPLAY labels; the API expects the
+    // raw UPPERCASE state enum. Map it; unmapped labels pass through (match none).
+    state:            filters.status ? (ORDER_STATUS_TO_API[filters.status] ?? filters.status) : undefined,
+    // Payment is filtered by AMOUNT on the client (the shipments endpoint has no
+    // amount/payment param — verified vs the live OpenAPI), so nothing is sent here.
+    date_from:        day,
+    date_to:          day,
+  };
+}
+
 /** Orders panel — GET /admin-dispatch/shipments. */
 export async function fetchOrders(filters: OrderFilters): Promise<OrdersResponse> {
-  const raw = await apiRequest<RawShipmentsPage>(
-    `${ENDPOINTS.shipments}${buildQuery({
-      // API requires kebab-case tab ("To Assign" → "to-assign"). REQUIRED param.
-      tab:              ORDER_TAB_API[filters.tab] ?? "all",
-      page:             filters.page,
-      page_size:        filters.pageSize,
-      q:                filters.orderId,
-      delivery_address: filters.address,
-      rider_id:         filters.rider,
-      state:            filters.status,
-    })}`,
-  );
-  return adaptShipmentsPage(raw);
+  const baseParams = orderQueryParams(filters);
+  // API returns only the active tab's total (no cross-tab summary endpoint yet).
+  // Fetch all 5 tab counts in parallel with the main page call so the strip
+  // shows real numbers from the first render, not zeros until each tab is clicked.
+  const countTab = (tab: string) =>
+    apiRequest<RawShipmentsPage>(
+      `${ENDPOINTS.shipments}${buildQuery({ ...baseParams, tab, page: 1, page_size: 1 })}`,
+    ).then(r => r.total ?? 0).catch(() => 0);
+
+  const [raw, packingCount, toAssignCount, inProgressCount, doneCount, allCount] = await Promise.all([
+    apiRequest<RawShipmentsPage>(
+      `${ENDPOINTS.shipments}${buildQuery({
+        ...baseParams,
+        page:      filters.page,
+        page_size: filters.pageSize,
+      })}`,
+    ),
+    countTab("packing"),
+    countTab("to-assign"),
+    countTab("in-progress"),
+    countTab("done"),
+    countTab("all"),
+  ]);
+
+  const result = adaptShipmentsPage(raw);
+  return {
+    ...result,
+    tabCounts: {
+      packing:    packingCount,
+      toAssign:   toAssignCount,
+      inProgress: inProgressCount,
+      done:       doneCount,
+      all:        allCount,
+    },
+  };
+}
+
+/** Orders CSV export (B8) — GET /shipments?format=csv with the CURRENT filters
+ *  ("export = current view"). Server caps at 10k rows (X-Export-Truncated). */
+export async function exportOrdersCsv(filters: OrderFilters): Promise<Blob> {
+  return fetchBlob(`${ENDPOINTS.shipments}${buildQuery({
+    ...orderQueryParams(filters),
+    format: "csv",
+  })}`);
 }
 
 /**
@@ -196,18 +284,78 @@ async function requireStoreId(): Promise<string> {
   return storeId;
 }
 
-/** Riders panel — GET /stores/:storeId/presence. ✅ VERIFIED shape: sections +
- *  counts. "Busy" tab = the `out_for_delivery` section.
+/** Riders panel — GET /stores/:storeId/presence (primary sections) with
+ *  GET /riders roster as universal fallback when presence sections are empty.
  *
- *  No store in session (e.g. an all-stores ops_admin with only the "*" wildcard)
- *  → honest EMPTY state, not an error: presence is inherently per-store. */
+ *  All three tab rider lists are resolved in one call so that the badge count
+ *  always matches what clicking the tab reveals (no presence-counts vs
+ *  presence-sections divergence):
+ *    • presence section non-empty  → use those riders for that tab
+ *    • presence section empty      → roster bucket (active_shipments_count > 0
+ *      → Busy; non-suspended, no active orders → In Store; Returning stays [])
+ *  Tab counts are derived from the resolved lists, never from presence.counts. */
 export async function fetchShiftRiders(status: RiderShiftTab): Promise<RidersResponse> {
   const storeId = await sessionStoreId();
   if (!storeId) {
     return { riders: [], totalCount: 0, tabCounts: { inStore: 0, busy: 0, returning: 0 } };
   }
-  const raw = await apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId));
-  return adaptPresencePage(raw, status);
+
+  const presenceRaw = await apiRequest<RawPresencePage>(
+    ENDPOINTS.storePresence(storeId),
+  ).catch(() => null);
+
+  // PRD shift/location model (PRD1): the three tabs are ON-SHIFT (Active) riders
+  // bucketed by Location — In Store (Active+In-Store) | Busy (Active+Ongoing =
+  // out_for_delivery) | Returning (Active+Returning). Source is the presence
+  // SECTIONS only — NOT the roster (the roster lists registered riders
+  // regardless of shift state, which is a different concept; see fetchMetrics).
+  // Counts derive from the same lists so a tab badge always equals its list.
+  // On staging these are empty when no rider is checked in — PRD-accurate.
+  const inStoreRiders   = (presenceRaw?.sections?.in_store         ?? []).map(adaptPresenceRider);
+  const busyRiders      = (presenceRaw?.sections?.out_for_delivery ?? []).map(adaptPresenceRider);
+  const returningRiders = (presenceRaw?.sections?.returning        ?? []).map(adaptPresenceRider);
+
+  const tabRiders =
+    status === "Busy"      ? busyRiders :
+    status === "Returning" ? returningRiders :
+    inStoreRiders;
+
+  return {
+    riders:     tabRiders,
+    totalCount: tabRiders.length,
+    tabCounts: {
+      inStore:   inStoreRiders.length,
+      busy:      busyRiders.length,
+      returning: returningRiders.length,
+    },
+  };
+}
+
+/** Current board auto-assignment state (Deliveries "Auto assigning orders"
+ *  toggle). Read from presence.capacity.auto_allocation_enabled, which is
+ *  dispatcher-readable (§5.3). Never throws — defaults to false on any failure. */
+export async function fetchAutoAssignEnabled(): Promise<boolean> {
+  const storeId = await sessionStoreId();
+  if (!storeId) return false;
+  try {
+    const p = await apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId));
+    return p.capacity?.auto_allocation_enabled ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Toggle board auto-assignment — PATCH /auto-allocation/:store { enabled }.
+ *  The same endpoint the Settings page writes via saveDispatchSettings. Requires
+ *  lm_store_manager | lm_ops_admin; a dispatcher gets 403 → INSUFFICIENT_SCOPE,
+ *  surfaced as an ApiError so the caller can revert the optimistic toggle. */
+export async function setAutoAssignEnabled(enabled: boolean): Promise<{ ok: true }> {
+  const storeId = await requireStoreId();
+  await apiRequest<unknown>(ENDPOINTS.autoAllocation(storeId), {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
+  });
+  return { ok: true };
 }
 
 /** Sidebar online-rider counts — derived from the same presence payload. Rendered
@@ -216,20 +364,112 @@ export async function fetchShiftRiders(status: RiderShiftTab): Promise<RidersRes
 export async function fetchRiderShiftCounts(): Promise<RiderTabCounts> {
   const storeId = await sessionStoreId();
   if (!storeId) return { inStore: 0, busy: 0, returning: 0 };
-  const raw = await apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId));
-  return adaptPresenceCounts(raw);
+  try {
+    const raw = await apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId));
+    return adaptPresenceCounts(raw);
+  } catch {
+    // Any API error (invalid/expired token, network) must not crash the layout.
+    // AuthGate handles the redirect to /signin once it mounts on the client.
+    return { inStore: 0, busy: 0, returning: 0 };
+  }
+}
+
+/** Full store list for the TopBar location dropdown (GET /rider/stores).
+ *  Returns all items so the page can build the picker. Empty on error. */
+export async function fetchStoreList(): Promise<RawStoreListItem[]> {
+  try {
+    const raw = await apiRequest<RawStoreList>(ENDPOINTS.storeList);
+    return raw.items ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Store address for the TopBar location chip — matched by sessionStoreId.
+ *  Falls back to the storeId code so the header never crashes. */
+export async function fetchCurrentStoreAddress(): Promise<string> {
+  const storeId = await sessionStoreId();
+  if (!storeId) return "";
+  try {
+    const raw = await apiRequest<RawStoreList>(ENDPOINTS.storeList);
+    const match = (raw.items ?? []).find((s) => s.store_id === storeId);
+    return match ? storeAddress(match) : storeId;
+  } catch {
+    return storeId;
+  }
+}
+
+/** Rider options for the Deliveries "Search Rider" filter — { id (UUID), name }.
+ *  The board's rider filter sends `rider_id` (a UUID), so a free-text name box
+ *  can't work; this powers a name dropdown that sends the picked id. Sourced from
+ *  the /riders roster (no store filter, same as the rider panel). Empty on error
+ *  so the filter degrades to "no options" rather than crashing the board. */
+export async function fetchRiderOptions(): Promise<{ id: string; name: string }[]> {
+  try {
+    const raw = await apiRequest<RawRidersPage>(
+      `${ENDPOINTS.riders}${buildQuery({ page: 1, page_size: 200 })}`,
+    );
+    return (raw.items ?? [])
+      // Name search only — drop riders with no real name (they'd otherwise show
+      // as their RDR-code / UUID, which isn't searchable by name).
+      .filter((r) => (r.full_name ?? "").trim() !== "")
+      .map((r) => ({ id: r.id, name: r.full_name!.trim() }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return [];
+  }
 }
 
 // ─── Order details + logs (§4.3 / §5.6) ──────────────────────────────────────
 
-/** Order detail. TODO(api §6 #4): the unified order-detail endpoint (customer +
- *  items + totals + slot + SLA) is NOT built on stage, and there is no live
- *  single-order source. Returns null until it ships → the order-detail route
- *  renders notFound(). (Compose from dispatch-queue + logs once a consumer needs
- *  partial data.) */
+/** Order detail (B2) — GET /admin-dispatch/shipments/:id (unified BFF aggregate:
+ *  last-mile timeline + order-service items/totals/rider). `id` is the SHIPMENT
+ *  id (= fulfillment id), NOT the display order code — the board routes by
+ *  Order.shipmentId for exactly this reason. Returns null on NOT_FOUND so the
+ *  route renders notFound(); other errors propagate. The order block is
+ *  best-effort (adaptShipmentDetail sets orderUnavailable when it's missing). */
 export async function fetchOrderById(id: string): Promise<Order | null> {
-  void id;
-  return null;
+  try {
+    const raw = await apiRequest<RawShipmentDetail>(ENDPOINTS.shipmentById(id));
+    const order = adaptShipmentDetail(raw);
+    // The shipment-detail payload returns the rider as an unresolved id only
+    // (order.rider is null; just the header rider_id) — adaptShipmentDetail then
+    // shows the UUID as name with no phone. Resolve the real name/phone via the
+    // rider support-context (single lookup by id). Best-effort: any failure keeps
+    // the UUID fallback rather than breaking the page.
+    if (order.rider && order.rider.name === order.rider.id) {
+      try {
+        const ctx = await apiRequest<RawSupportContext>(
+          ENDPOINTS.riderSupportContext(order.rider.id),
+        );
+        const r = ctx.rider;
+        if (r) {
+          order.rider = {
+            id:    order.rider.id,
+            name:  r.fullName?.trim() || order.rider.id,
+            phone: r.phone ?? "",
+          };
+        }
+      } catch { /* keep UUID fallback */ }
+    }
+    // The detail payload carries only store_id (no merchant/store NAME). Resolve
+    // the human store name for the header meta ("{merchant} · Slot: …") from the
+    // store list. Best-effort: any failure leaves merchant blank rather than
+    // breaking the page.
+    if (!order.merchant && raw.store_id) {
+      try {
+        const stores = await apiRequest<RawStoreList>(ENDPOINTS.storeList);
+        const match = (stores.items ?? []).find((s) => s.store_id === raw.store_id);
+        if (match?.name) order.merchant = match.name;
+      } catch { /* leave merchant blank */ }
+    }
+    return order;
+  } catch (e) {
+    if (e instanceof ApiError && (e.code === "NOT_FOUND" || e.code === "SHIPMENT_NOT_FOUND" || e.status === 404)) {
+      return null;
+    }
+    throw e;
+  }
 }
 
 /** Order Timeline / Detail Log — GET /shipments/:id/logs.
@@ -238,7 +478,32 @@ export async function fetchOrderById(id: string): Promise<Order | null> {
  *  code — verify the id source when wiring the page. */
 export async function fetchOrderLogs(orderId: string): Promise<LogEntry[]> {
   const raw = await apiRequest<RawShipmentLogs>(ENDPOINTS.shipmentLogs(orderId));
-  return adaptShipmentLogs(raw);
+
+  // Resolve rider display name. Preferred path: support-context (rich profile).
+  // Fallback: riders directory filtered by store_id — support-context returns 500
+  // for some rider UUIDs (backend bug); the roster list is reliable and includes
+  // full_name for the same UUID.
+  let resolvedRiderName: string | undefined;
+  if (raw.rider_id) {
+    try {
+      const ctx = await apiRequest<RawSupportContext>(ENDPOINTS.riderSupportContext(raw.rider_id));
+      const name = ctx.rider?.fullName?.trim();
+      if (name) resolvedRiderName = name;
+    } catch { /* try roster fallback below */ }
+
+    if (!resolvedRiderName && raw.store_id) {
+      try {
+        const roster = await apiRequest<{ items: Array<{ id: string; full_name?: string | null }> }>(
+          `${ENDPOINTS.riders}?store_id=${encodeURIComponent(raw.store_id)}&pageSize=200`,
+        );
+        const match = roster.items?.find((r) => r.id === raw.rider_id);
+        const name = match?.full_name?.trim();
+        if (name) resolvedRiderName = name;
+      } catch { /* keep abbreviated-UUID fallback */ }
+    }
+  }
+
+  return adaptShipmentLogs(raw, resolvedRiderName);
 }
 
 /** Reassign — POST /shipments/:id/assign. ✅ VERIFIED body contract: { rider_id }
@@ -290,7 +555,7 @@ export async function fetchAllowedTransitions(orderId: string): Promise<OrderTra
 
 /** Manual status change — POST /admin-lm/shipments/:id/transition (§5.1).
  *  `toState` is a raw API state from fetchAllowedTransitions().allowedTransitions
- *  (e.g. "EN_ROUTE"). `reason` is optional (≤280 chars). */
+ *  (e.g. "OUT_FOR_DELIVERY"). `reason` is optional (≤280 chars). */
 export async function transitionOrder(
   orderId: string,
   toState: string,
@@ -366,60 +631,154 @@ export async function dismissBreach(
 
 // ─── Riders: available, roster, profile (§4.3 / §4.4 / §4.5) ──────────────────
 
-/** Assign dropdown — GET /riders/available. */
+/** Assign dropdown — GET /riders/available. The BFF wraps list payloads as
+ *  `{ items, total, … }` (verified live), but the doc shows a bare array — so
+ *  accept either: a bare array, or an object carrying the list under
+ *  items/riders/data. Anything else degrades to an empty list, not a throw. */
 export async function fetchEligibleRiders(): Promise<EligibleRider[]> {
-  const raw = await apiRequest<RawAvailableRider[]>(ENDPOINTS.ridersAvailable);
-  return raw.map(adaptAvailableRider);
+  const raw = await apiRequest<unknown>(ENDPOINTS.ridersAvailable);
+  const list: RawAvailableRider[] = Array.isArray(raw)
+    ? (raw as RawAvailableRider[])
+    : (((raw as { items?: RawAvailableRider[]; riders?: RawAvailableRider[]; data?: RawAvailableRider[] } | null)?.items
+        ?? (raw as { riders?: RawAvailableRider[] } | null)?.riders
+        ?? (raw as { data?: RawAvailableRider[] } | null)?.data
+        ?? []));
+  return list.map(adaptAvailableRider);
 }
 
 /**
- * Roster KPI tiles. No summary endpoint exists (§6 #1), so these are DERIVED:
- *   • total / onboarded / pending → /riders count queries (verified enums:
- *     kyc_status APPROVED = onboarded, PENDING = pending).
- *   • presentToday / active → the store presence board's section counts. These
- *     are point-in-time (there's no historical "present today" filter), so
- *     "present" = everyone on the board except OFFLINE, "active" = on-shift
- *     sections. Approximations — labelled for backend confirmation.
+ * Roster KPI tiles. Every count is derived from the SAME GET /admin-dispatch/
+ * riders endpoint the roster table reads, so the cards always agree with the
+ * list (whatever store scope the backend applies to that endpoint for the role).
+ *
+ * Previously the tiles read a per-store GET /stores/:id/summary scoped to the
+ * session's store, while the list is unscoped — so an ops-admin whose JWT is
+ * scoped to a near-empty store saw "Total Riders: 1" above a 10-row list. Using
+ * one source for both removes that mismatch.
+ *
+ *   total / onboarded / pending / presentToday  → count queries (q.total, exact
+ *     at any scale). present_on=<today, IST> = riders with ≥1 attendance session
+ *     today (A3). active → counted from the roster's mapped currentStatus, since
+ *     the API has no single "active" filter (the bucket spans several enums).
  */
 export async function fetchRiderRosterMetrics(): Promise<RiderRosterMetrics> {
-  const storeId = await sessionStoreId();
   const count = async (q: Record<string, unknown>) =>
     (await apiRequest<RawRidersPage>(`${ENDPOINTS.riders}${buildQuery(q)}`)).total ?? 0;
+  // Today in IST (the zone the attendance/present_on day is keyed on), YYYY-MM-DD.
+  const todayIST = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-  const [total, onboarded, pending, presence] = await Promise.all([
-    count({ page: 1, pageSize: 1 }),
-    count({ kyc_status: "APPROVED", page: 1, pageSize: 1 }),
-    count({ kyc_status: "PENDING", page: 1, pageSize: 1 }),
-    storeId
-      ? apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId)).catch(() => null)
-      : Promise.resolve(null),
+  const [total, onboarded, pending, presentToday, roster] = await Promise.all([
+    count({ page: 1, pageSize: 1 }).catch(() => 0),
+    count({ kyc_status: "APPROVED", page: 1, pageSize: 1 }).catch(() => 0),
+    count({ kyc_status: "PENDING", page: 1, pageSize: 1 }).catch(() => 0),
+    count({ present_on: todayIST, page: 1, pageSize: 1 }).catch(() => 0),
+    // "Active" has no server-side count (its enums can't be OR-ed), so derive it
+    // from the mapped roster the same way the table + status filter do.
+    apiRequest<RawRidersPage>(
+      `${ENDPOINTS.riders}${buildQuery({ page: 1, pageSize: ROSTER_BUCKET_FETCH_SIZE })}`,
+    ).catch(() => null),
   ]);
 
-  const c = presence?.counts ?? {};
-  const onShift = (c.in_store ?? 0) + (c.out_for_delivery ?? 0) + (c.returning ?? 0);
-  return {
-    totalRiders:  total,
-    onboarded,
-    pending,
-    presentToday: onShift + (c.location_issue ?? 0), // present on the board now
-    active:       onShift,                            // actively on shift now
-  };
+  const active = roster
+    ? adaptRidersPage(roster).rows.filter((r) => r.currentStatus === "Active").length
+    : 0;
+
+  return { totalRiders: total, onboarded, pending, presentToday, active };
 }
 
-/** Roster directory — GET /admin-dispatch/riders. */
+/** The roster endpoint exposes a SINGLE free-text param `q`, which substring-
+ *  matches BOTH the rider name and the phone number (verified on stage:
+ *  q=988 → phone match, q=Nicky → name match). The UI has two separate boxes
+ *  (Name + Phone), but the API can't AND them server-side, so we send whichever
+ *  is filled (name takes precedence when both are). This is why the Phone box
+ *  previously did nothing — only `filters.rider` was being mapped to `q`. */
+function rosterSearchTerm(filters: RiderRosterFilters): string {
+  return filters.rider || filters.phone || "";
+}
+
+// KYC dropdown display value → API kyc_status enum (verified on stage: the param
+// rejects anything but APPROVED|PENDING|REJECTED with VALIDATION_FAILED). The
+// roster column shows "Verified" for the API's APPROVED (see KYC_STATUS_MAP in
+// adapters), so the filter offers the same three display values.
+const KYC_FILTER_TO_API: Record<string, string> = {
+  Verified: "APPROVED",
+  Pending:  "PENDING",
+  Rejected: "REJECTED",
+};
+
+/** Normalise the Last-Present date field to a YYYY-MM-DD day key. The picker is
+ *  a native <input type="date"> (already YYYY-MM-DD); the legacy DD-MM-YYYY text
+ *  form is still accepted. Returns "" for blank/invalid input. */
+function toApiDate(value: string): string {
+  const s = (value ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;            // native date input
+  const m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);          // DD-MM-YYYY fallback
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
+}
+
+// Page size for the client-side filter fetch (see fetchRiderRoster). 200 is the
+// API's max pageSize (500 → VALIDATION_FAILED); a store's roster is bounded and
+// sits well within this, so one page covers it.
+const ROSTER_BUCKET_FETCH_SIZE = 200;
+
+/** Roster directory — GET /admin-dispatch/riders.
+ *
+ *  Two filters are applied CLIENT-SIDE because the API can't express them the
+ *  way the table shows them:
+ *   • Current Status — the PRD's Active/Inactive/Not-Present buckets each span
+ *     several raw presence enums; the API `status` param takes only ONE enum
+ *     (repeated params ignored, comma-lists 422).
+ *   • Last Present On Date — the column shows `last_location_at`, but the API's
+ *     only date param `present_on` is ATTENDANCE-based (a DIFFERENT day), which
+ *     made "pick 18 Jun → see a 17 Jun row". We match the column instead.
+ *
+ *  When either is active we fetch the roster (store/kyc/q still filter server-
+ *  side), map rows via adaptRidersPage, filter by currentStatus / lastPresentDay,
+ *  then paginate client-side. The roster is store-scoped and bounded, so one
+ *  large-page fetch covers it. */
 export async function fetchRiderRoster(filters: RiderRosterFilters): Promise<RosterResponse> {
+  const baseQuery = {
+    store_id:   filters.warehouse,                         // store CODE (e.g. STORE-BLR-001)
+    kyc_status: KYC_FILTER_TO_API[filters.onboarding] ?? "",
+    q:          rosterSearchTerm(filters),
+  };
+  const lastDay = toApiDate(filters.lastDate); // YYYY-MM-DD (matches RiderRow.lastPresentDay) or ""
+
+  if (filters.status || lastDay) {
+    const raw = await apiRequest<RawRidersPage>(
+      `${ENDPOINTS.riders}${buildQuery({ ...baseQuery, page: 1, pageSize: ROSTER_BUCKET_FETCH_SIZE })}`,
+    );
+    let rows = adaptRidersPage(raw).rows;
+    if (filters.status) rows = rows.filter((r) => r.currentStatus === filters.status);
+    if (lastDay)        rows = rows.filter((r) => r.lastPresentDay === lastDay);
+    const start = (filters.page - 1) * filters.pageSize;
+    return {
+      rows:       rows.slice(start, start + filters.pageSize),
+      totalCount: rows.length,
+    };
+  }
+
   const raw = await apiRequest<RawRidersPage>(
     `${ENDPOINTS.riders}${buildQuery({
-      store_id:   filters.warehouse,
-      kyc_status: filters.onboarding,
-      status:     filters.status,
-      q:          filters.rider,
-      present_on: filters.lastDate, // 🆕 not on stage yet
-      page:       filters.page,
-      pageSize:   filters.pageSize,
+      ...baseQuery,
+      page:     filters.page,
+      pageSize: filters.pageSize,
     })}`,
   );
   return adaptRidersPage(raw);
+}
+
+/** Riders CSV export (B8) — GET /riders?format=csv with the CURRENT filters.
+ *  NOTE: Current Status and Last Present On Date are NOT applied to the export —
+ *  both are client-side filters (see fetchRiderRoster) the server-side CSV can't
+ *  express. The store / KYC / name-phone filters all apply. */
+export async function exportRidersCsv(filters: RiderRosterFilters): Promise<Blob> {
+  return fetchBlob(`${ENDPOINTS.riders}${buildQuery({
+    store_id:   filters.warehouse,
+    kyc_status: KYC_FILTER_TO_API[filters.onboarding] ?? "",
+    q:          rosterSearchTerm(filters),
+    format:     "csv",
+  })}`);
 }
 
 /** Rider profile — GET /riders/:id/support-context. ✅ identity fields verified.
@@ -430,8 +789,21 @@ export async function fetchRiderRoster(filters: RiderRosterFilters): Promise<Ros
  *  Server-rendered (riders/[id]/page.tsx) — works via cookie-based tokens, which
  *  the API client reads server-side through next/headers. */
 export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> {
-  const ctx = await apiRequest<RawSupportContext>(ENDPOINTS.riderSupportContext(id));
-  let detail = adaptSupportContext(ctx);
+  // support-context is the primary source; if it 500s (backend bug), fall back
+  // to the riders list and build a partial profile — enough to render the page.
+  let detail: RiderDetail;
+  try {
+    const ctx = await apiRequest<RawSupportContext>(ENDPOINTS.riderSupportContext(id));
+    detail = adaptSupportContext(ctx);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 500)) throw e;
+    const listRaw = await apiRequest<RawRidersPage>(ENDPOINTS.riders);
+    const match = (listRaw.items ?? []).find(
+      (r: RawRider) => r.id === id || r.rider_code === id,
+    );
+    if (!match) return null;
+    detail = adaptRiderAsDetail(match);
+  }
 
   // Attendance (separate call) — overlay history + today's card. Supplementary,
   // so a failure must not sink the profile.
@@ -447,48 +819,54 @@ export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> 
     detail = { ...detail, currentOrders: (ships.items ?? []).map(adaptRiderShipment) };
   } catch { /* endpoint not live yet → leave currentOrders empty */ }
 
+  // Performance stats (B3) — GET /riders/:id/stats. Overlays Success Rate +
+  // Performance (Total/On-Time/Late/Failed). Supplementary, so never sinks the
+  // profile. (todaysDeliveries stays placeholder — not in the stats contract.)
+  try {
+    const stats = await apiRequest<RawRiderStats>(ENDPOINTS.riderStats(id));
+    detail = { ...detail, ...adaptRiderStats(stats) };
+  } catch { /* leave perf placeholders */ }
+
+  // Home Store comes through as the store CODE (the rider endpoints carry no
+  // store NAME). Keep the code in homeStoreId (used by the "Change Home store"
+  // exclude-current filter) and resolve homeStore to the display name from the
+  // store list, same as the roster Warehouse column. Best-effort: keep the code
+  // on any failure.
+  if (detail.homeStore && detail.homeStore !== "—") {
+    detail = { ...detail, homeStoreId: detail.homeStore };
+    try {
+      const stores = await fetchStoreList();
+      const match = stores.find((s) => s.store_id === detail.homeStoreId);
+      if (match?.name) detail = { ...detail, homeStore: match.name };
+    } catch { /* keep the store code */ }
+  }
+
   return detail;
 }
 
 /**
- * Mark Attendance via the QR dispatcher-override flow (the only attendance-write
- * path; requires lm_store_manager | lm_ops_admin — a dispatcher gets 403).
+ * Mark Attendance (B11) — POST /riders/:id/mark-present { store_id, reason? }.
+ * One direct call (replaces the old 2-step QR-issue → override dance). Requires
+ * lm_store_manager | lm_ops_admin (a dispatcher gets 403 → INSUFFICIENT_SCOPE).
  *
- *   1. POST /qr-sessions/riders/:riderId { store_id }   → issue a session
- *   2. POST /qr-sessions/:qrSessionId/override { reason } → mark present now
+ * ⚠️ TWO documented gaps (FE API Contract §8):
+ *   1. mark-present has NO punch-in/out fields → draft.punchInTime/punchOutTime
+ *      are DROPPED. The drawer's time inputs still have no API home.
+ *   2. mark-present is the GEOFENCE check-in, which the contract calls DISTINCT
+ *      from the "attendance session" that Today's Attendance reads — so a refresh
+ *      may not surface this as a check-in. Needs stage verification (the round-
+ *      trip backend ask).
  *
- * ⚠️ This API has NO punch-in/out fields — it marks the rider present at call
- * time. draft.punchInTime / draft.punchOutTime are therefore DROPPED (product
- * gap flagged to backend; the drawer's time inputs have no API home).
- *
- * ⚠️ UNVERIFIED: issuing a session is role-gated to manager+, so the issue
- * response shape (the qrSessionId field name) couldn't be observed with the
- * dispatcher test account — the field is read defensively below. Confirm with a
- * manager account.
- *
- * draft.riderId must be the backend UUID (not the display code) — callers pass
- * rider.uuid (see port-view / roster row id).
+ * draft.riderId must be the backend UUID — callers pass rider.uuid.
  */
 export async function submitAttendance(draft: AttendanceDraft): Promise<{ ok: true }> {
   const storeId = (await sessionStoreId()) ?? undefined;
-
-  // Step 1 — issue the QR check-in session.
-  const session = await apiRequest<Record<string, unknown>>(
-    ENDPOINTS.qrSessionIssue(draft.riderId),
-    { method: "POST", body: JSON.stringify({ store_id: storeId }) },
-  );
-  const qrSessionId = (session.qr_session_id ??
-    session.qrSessionId ??
-    session.id ??
-    session.session_id) as string | undefined;
-  if (!qrSessionId) {
-    throw new ApiError("ATTENDANCE_NO_SESSION", 0, "Couldn't start an attendance session.");
-  }
-
-  // Step 2 — dispatcher override marks the rider present (reason is required).
-  await apiRequest<unknown>(ENDPOINTS.qrSessionOverride(qrSessionId), {
+  await apiRequest<unknown>(ENDPOINTS.riderMarkPresent(draft.riderId), {
     method: "POST",
-    body: JSON.stringify({ reason: draft.reason || "Marked present by dispatcher." }),
+    body: JSON.stringify({
+      store_id: storeId,
+      reason: draft.reason || "Marked present by dispatcher.",
+    }),
   });
   return { ok: true };
 }
@@ -517,13 +895,31 @@ export async function reinstateRider(id: string, reason?: string): Promise<{ ok:
   return { ok: true };
 }
 
-/** Reassign a rider's store — POST /riders/:id/assign-to-store { store_id }.
- *  ⚠️ This is a PERMANENT home-store change; the "for today" temp variant is a
- *  §6 #11 gap (not built). */
-export async function assignRiderToStore(id: string, storeId: string): Promise<{ ok: true }> {
+/** Suspension history — GET /riders/:id/suspension-history (§5.4).
+ *  ✅ VERIFIED shape 2026-06-12: { items[{ id, action, reason, actor_user_id, created_at }], page, pageSize, total }.
+ *  Accessible to lm_store_manager | lm_ops_admin (dispatcher → INSUFFICIENT_SCOPE). */
+export async function fetchSuspensionHistory(
+  riderId: string,
+  params: { page?: number; pageSize?: number } = {},
+): Promise<SuspensionEvent[]> {
+  const raw = await apiRequest<RawSuspensionHistoryPage>(
+    `${ENDPOINTS.riderSuspensionHistory(riderId)}${buildQuery({ page: params.page, pageSize: params.pageSize })}`,
+  );
+  return (raw.items ?? []).map(adaptSuspensionEvent);
+}
+
+/** Reassign a rider's store — POST /riders/:id/assign-to-store (B5/C3).
+ *  Body: { store_id, valid_until? }. Per the contract, OMITTING valid_until makes
+ *  the assignment auto-revert to the home store at the end of the current IST day
+ *  — i.e. "Change Home store FOR TODAY". Pass valid_until for a custom expiry. */
+export async function assignRiderToStore(
+  id: string,
+  storeId: string,
+  validUntil?: string,
+): Promise<{ ok: true }> {
   await apiRequest<unknown>(ENDPOINTS.riderAssignToStore(id), {
     method: "POST",
-    body: JSON.stringify({ store_id: storeId }),
+    body: JSON.stringify(validUntil ? { store_id: storeId, valid_until: validUntil } : { store_id: storeId }),
   });
   return { ok: true };
 }
@@ -662,15 +1058,21 @@ export async function fetchDispatchSettings(): Promise<DispatchSettings> {
 }
 
 /**
- * Settings save — fans out across the documented endpoints:
- *   • PATCH /auto-allocation/:store { enabled }            ← dispatchEnabled
+ * Settings save (C4) — fans out across the documented endpoints:
  *   • PATCH /capacity-table/:store  { breach_threshold_pct } ← breachThresholdPct
- *   • PATCH /config/:key { store_id, config_value }         ← the 5 config knobs
- *     (keys per doc §6 #12). ⚠️ autoAssignTimeoutPct ↔ *_sec is a unit mismatch
- *     (UI "%", API seconds) — confirm before relying on it.
+ *     (keeps the dispatch-engine breach threshold in sync; the read side reads it
+ *      from presence.capacity)
+ *   • PATCH /config/:key { store_id, config_value } for the 3 GROUPED keys
+ *     (FE API Contract §9 — strict object schemas; old flat keys → 422).
  *
- * All endpoints require lm_store_manager | lm_ops_admin (capacity PATCH is ops
- * only) — a dispatcher gets 403, surfaced as an error toast by the Settings view.
+ * NOTE: the board auto-assignment ON/OFF state (PATCH /auto-allocation) is NOT
+ * written here — it is owned exclusively by the Deliveries "Auto assigning
+ * orders" toggle (setAutoAssignEnabled). The `enabled` field inside the
+ * dispatch.settings config below is only carried because the grouped schema is
+ * strict (all 4 keys required); it is NOT a separate auto-assign control point.
+ *
+ * All require lm_store_manager | lm_ops_admin — a dispatcher gets 403, surfaced
+ * as an error toast by the Settings view.
  */
 export async function saveDispatchSettings(settings: DispatchSettings): Promise<{ ok: true }> {
   const storeId = await requireStoreId();
@@ -682,20 +1084,25 @@ export async function saveDispatchSettings(settings: DispatchSettings): Promise<
     });
 
   await Promise.all([
-    apiRequest<unknown>(ENDPOINTS.autoAllocation(storeId), {
-      method: "PATCH",
-      body: JSON.stringify({ enabled: settings.dispatchEnabled }),
-    }),
     apiRequest<unknown>(ENDPOINTS.capacityTableStore(storeId), {
       method: "PATCH",
       body: JSON.stringify({ breach_threshold_pct: settings.breachThresholdPct }),
     }),
-    patchConfig(SETTINGS_CONFIG_KEYS.secondBreachThresholdPct, settings.secondBreachThresholdPct),
-    patchConfig(SETTINGS_CONFIG_KEYS.autoAssignTimeoutPct, settings.autoAssignTimeoutPct),
-    patchConfig(SETTINGS_CONFIG_KEYS.valueBasedOtpAmount, settings.valueBasedOtpAmount),
-    patchConfig(SETTINGS_CONFIG_KEYS.otpEnabled, settings.otpEnabled),
-    patchConfig(SETTINGS_CONFIG_KEYS.geofenceRadiusMeters, settings.geofenceRadiusMeters),
-    patchConfig(SETTINGS_CONFIG_KEYS.geofenceEnabled, settings.geofenceEnabled),
+    // dispatch.settings carries all 4 dispatch knobs (strict schema needs them all).
+    patchConfig(SETTINGS_CONFIG_KEYS.dispatch, {
+      enabled:                     settings.dispatchEnabled,
+      breach_threshold_pct:        settings.breachThresholdPct,
+      second_breach_threshold_pct: settings.secondBreachThresholdPct,
+      auto_assignment_timeout:     settings.autoAssignTimeoutPct, // UI "%" — unit unconfirmed
+    }),
+    patchConfig(SETTINGS_CONFIG_KEYS.otp, {
+      enabled:      settings.otpEnabled,
+      threshold_inr: settings.valueBasedOtpAmount,
+    }),
+    patchConfig(SETTINGS_CONFIG_KEYS.geofence, {
+      enabled:       settings.geofenceEnabled,
+      radius_meters: settings.geofenceRadiusMeters,
+    }),
   ]);
   return { ok: true };
 }

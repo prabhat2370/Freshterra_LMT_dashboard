@@ -17,11 +17,13 @@
 // spec-exact rail/expanded widths (gap-commented below).
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Package, Users, Settings, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { loadSession, type StaffRole } from "@/lib/auth/session";
 
 export interface NavItem {
   /** Visible label shown when the rail is expanded. */
@@ -74,6 +76,24 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const pathname = usePathname();
 
+  // undefined = not yet hydrated (server + first client render both use undefined
+  // so the HTML matches). After useEffect the real role is set and items re-filter.
+  const [role, setRole] = useState<StaffRole | null | undefined>(undefined);
+  useEffect(() => {
+    setRole(loadSession()?.role ?? null);
+  }, []);
+
+  // When role is undefined (pre-hydration) show all items so server and client
+  // render identical HTML. Items are filtered correctly once useEffect fires.
+  // PRD: Settings = Store Manager + Admin only. All other nav items visible to every role.
+  const visibleItems = role === undefined
+    ? items
+    : items.filter((item) => {
+        if (item.href === "/settings")
+          return role === "lm_store_manager" || role === "lm_ops_admin";
+        return true;
+      });
+
   return (
     // Outer slot reserves the rail's gutter in normal flow. It is 73px collapsed
     // and GROWS to the expanded width on hover/focus, so the main column reflows
@@ -120,7 +140,7 @@ export function AppSidebar({
 
         {/* Nav items */}
         <ul className="flex flex-1 flex-col gap-2 px-[16px] py-3" role="list">
-          {items.map(({ label, href, icon: Icon }) => {
+          {visibleItems.map(({ label, href, icon: Icon }) => {
             const active = isActive(pathname, href);
             return (
               <li key={href}>

@@ -27,6 +27,9 @@ import type {
   RiderCurrentOrder,
   DispatchSettings,
   OrderStatus,
+  OrderItem,
+  OrderEvent,
+  EventActor,
   KycStatus,
   RiderPresenceStatus,
   LogStatus,
@@ -42,7 +45,36 @@ import type {
   DispatchAuditRow,
   OverrideFrequencyRow,
   FailedDeliveryRow,
+  SuspensionEvent,
+  MonitoringStatus,
 } from "@/types/dashboard";
+
+// ─── Store list (GET /rider/stores) ─────────────────────────────────────────
+
+export interface RawStoreListItem {
+  store_id:     string;
+  name:         string;
+  address_line: string | null;
+  city:         string | null;
+  state:        string | null;
+  pincode:      string | null;
+  lat:          number | null;
+  lng:          number | null;
+  active:       boolean;
+  distance_km:  number | null;
+}
+
+export interface RawStoreList {
+  items:    RawStoreListItem[];
+  total:    number;
+  fallback: boolean;
+}
+
+/** Format a store item into a single address string for the TopBar chip. */
+export function storeAddress(raw: RawStoreListItem): string {
+  const parts = [raw.address_line, raw.city, raw.pincode].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : raw.name;
+}
 
 // ─── Raw API shapes (what the BFF actually returns) ────────────────────────
 // These are our best-guess snake_case shapes. Rename once verified.
@@ -57,7 +89,7 @@ export interface RawShipment {
   shipment_id: string;
   saleor_order_id: string;             // display id (e.g. "O-12456")
   store_id: string;
-  state: string;                       // CREATED|ASSIGNED|PICKED|EN_ROUTE|DELIVERED|FAILED|RTO
+  state: string;                       // AWAITING_PACK_CONFIRM|PACKED|ASSIGNED|PICKED|OUT_FOR_DELIVERY|RIDER_REACHED|DELIVERED|FAILED|RTO
   rider_id: string | null;             // id only — no name/phone in the list row
   customer_name: string;
   delivery_address_line1: string;
@@ -113,17 +145,20 @@ export interface RawRidersPage {
 // Ranked idle-first; only APPROVED, non-suspended riders. No "idle minutes"
 // field — we derive an idle hint from in_store_since / last_seen_at.
 export interface RawAvailableRider {
-  rider_id: string;
-  rider_code: string;
-  full_name: string;
-  phone: string;
-  store_id: string;
-  status: string;                    // e.g. "AVAILABLE_IN_STORE"
-  active_shipments: number;
-  in_store_since: string | null;
-  last_known_lat: number | null;
-  last_known_lng: number | null;
-  last_seen_at: string | null;
+  rider_id?: string;
+  id?: string;                       // alt naming (matches the /riders roster shape)
+  rider_code?: string;
+  full_name?: string | null;
+  name?: string | null;              // alt naming
+  phone?: string | null;
+  store_id?: string;
+  status?: string;                   // e.g. "AVAILABLE_IN_STORE"
+  active_shipments?: number;
+  active_shipments_count?: number;   // alt naming
+  in_store_since?: string | null;
+  last_known_lat?: number | null;
+  last_known_lng?: number | null;
+  last_seen_at?: string | null;
 }
 
 // 📄 DOCUMENTED shape (Confluence §5.6, GET /shipments/:id/logs).
@@ -153,6 +188,84 @@ export interface RawShipmentLogs {
   state: string;
   rider_id: string | null;
   timeline: RawTimelineItem[];
+}
+
+// 📄 FE API Contract §6 (B1): GET /admin-dispatch/stores/:id/summary?date=
+// Daily KPI rollup. completion_rate = delivered/created-that-day (null when 0).
+// present = ≥1 attendance session that day; active = open session now; onboarded
+// = KYC approved. (No at-risk/breaches/idle/inactive/pending here — those still
+// come from breaches + presence + the kyc count queries.)
+export interface RawStoreSummary {
+  store_id: string;
+  date: string;
+  shipments?: { created?: number; delivered?: number; completion_rate?: number | null } | null;
+  riders?: { total?: number; present?: number; active?: number; onboarded?: number } | null;
+}
+
+// 📄 FE API Contract §4 (B3): GET /admin-dispatch/riders/:id/stats?window=30d
+// Rolling-window performance. success_rate = delivered/(delivered+failed+rto),
+// null when no terminal data; on_time over delivered-with-SLA only, on_time_rate
+// null when measured_against_sla=0. NOTE: the deployed contract is window-only —
+// it has NO lifetime "total deliveries" and NO "today" count (gaps below).
+export interface RawRiderStats {
+  rider_id: string;
+  window_days?: number;
+  delivered?: number;
+  failed?: number;
+  rto?: number;
+  total_terminal?: number;
+  success_rate?: number | null;
+  on_time?: number;
+  late?: number;
+  on_time_rate?: number | null;
+  measured_against_sla?: number;
+}
+
+// 📄 FE API Contract §5 (B2): GET /admin-dispatch/shipments/:id — BFF aggregate
+// of the last-mile timeline + the order-service `order` block (items/totals/
+// rider/delivery details). `order` is best-effort: `order_unavailable:true` when
+// the order hop fails (timeline still returned).
+interface RawMoney { amount: number; currency?: string }
+export interface RawShipmentDetailOrderItem {
+  image_url?: string | null;
+  product_name?: string;
+  variant_name?: string | null;
+  qty?: number;
+  unit_price?: RawMoney | null;
+  line_total?: RawMoney | null;
+  attributes?: { name?: string; value?: string }[]; // ✅ verified — e.g. [{name:"Weight",value:"500g"}]
+}
+export interface RawShipmentDetailOrder {
+  delivery_note?: string | null;
+  status?: string;
+  edd_text?: string | null;
+  items?: RawShipmentDetailOrderItem[];
+  item_total?: RawMoney | null;
+  currency?: string;
+  delivery_details?: {
+    name?: string | null;
+    phone?: string | null;
+    payment_method?: string | null;
+    payment_mode?: string | null;
+    address?: string | null;
+  } | null;
+  rider?: { id?: string; name?: string | null; phone?: string | null } | null;
+}
+export interface RawShipmentDetail {
+  shipment_id: string;
+  saleor_order_id: string;
+  saleor_fulfillment_id?: string;
+  store_id: string;
+  state: string;
+  rider_id: string | null;
+  timeline: RawTimelineItem[];
+  order?: RawShipmentDetailOrder | null;
+  order_unavailable?: boolean;
+  // SLA / monitoring fields — optional; present when the backend computes them.
+  monitoring_status?: string | null;     // "ON_TRACK" | "AT_RISK" | "BREACH" | "BREACHED"
+  delay_seconds?: number | null;         // positive = behind schedule
+  original_promise_eta?: string | null;  // ISO — original committed ETA
+  updated_promise_eta?: string | null;   // ISO — recalculated ETA (if renegotiated)
 }
 
 // 📄 DOCUMENTED shape (Confluence §5.3, GET /riders/:id/shipments — 2026-06-10).
@@ -207,9 +320,28 @@ export interface RawSupportContextRider {
   suspendedBy: string | null;
 }
 
+// 📄 FE API Contract §4 (B9/C2): support-context now carries a `profile` block.
+// `documents[].fields` is a flat key→value map (keys vary by doc_type); sensitive
+// values arrive PRE-MASKED from the backend (e.g. "••••••6789") for non-reviewer
+// roles, so we render them verbatim — no client-side masking.
+export interface RawSupportContextDoc {
+  doc_type?: string;
+  category?: string;
+  status?: string;
+  fields?: Record<string, string | null> | null;
+  image_slots?: string[];
+  rejection_reason?: string | null;
+  reviewed_at?: string | null;
+}
+export interface RawSupportContextProfile {
+  kyc_status?: string;
+  financials_masked?: boolean;
+  documents?: RawSupportContextDoc[];
+}
 export interface RawSupportContext {
   rider: RawSupportContextRider;
   events: unknown[];                 // recent rider events (empty on stage)
+  profile?: RawSupportContextProfile | null;
 }
 
 // ✅ VERIFIED against GET /riders/:id/attendance (stage, 2026-06-11).
@@ -253,7 +385,7 @@ export interface RawPresenceRider {
   last_location_at: string | null;   // ✅ verified
   last_known_lat: number | null;     // ✅ verified
   last_known_lng: number | null;     // ✅ verified
-  // NOTE: no return-ETA field in presence — the Busy-tab ETA column has no source.
+  next_eta: string | null;           // B7 — earliest active-shipment SLA (ISO|null)
 }
 
 // ✅ VERIFIED: { store_id, capacity, counts, sections } with 5 fixed sections.
@@ -287,16 +419,36 @@ export interface RawPresencePage {
 // ─── Status value maps ────────────────────────────────────────────────────
 // BFF likely returns lowercase/snake values; map them to our display strings.
 
-// 📄 DOCUMENTED shipment state machine (§5.1): CREATED → ASSIGNED → PICKED →
-// EN_ROUTE → DELIVERED | FAILED | RTO (mapStatus lowercases before lookup).
+// 📄 Shipment state machine (FE API Contract §11, 2026-06-16):
+// AWAITING_PACK_CONFIRM → PACKED → ASSIGNED → PICKED → OUT_FOR_DELIVERY →
+// RIDER_REACHED → DELIVERED; terminal off-paths FAILED | RTO. (No CREATED;
+// EN_ROUTE renamed to OUT_FOR_DELIVERY.) mapStatus lowercases before lookup.
 const ORDER_STATUS_MAP: Record<string, OrderStatus> = {
-  created:    "To be Packed",
-  assigned:   "Assigned",
-  picked:     "Picked",
-  en_route:   "Out for Delivery",
-  delivered:  "Delivered",
-  failed:     "Delivery Attempted",
-  rto:        "RTO",
+  awaiting_pack_confirm: "To be Packed",   // packing tab (pre-pack)
+  packed:                "Ready",          // to-assign tab
+  assigned:              "Assigned",
+  picked:                "Picked",
+  out_for_delivery:      "Out for Delivery",
+  rider_reached:         "Reached Delivery",
+  delivered:             "Delivered",
+  failed:                "Delivery Attempted",
+  rto:                   "RTO",
+};
+
+// Inverse of ORDER_STATUS_MAP for the board's "Select Status" FILTER: the
+// dropdown offers display labels, but GET /shipments?state= expects the raw
+// UPPERCASE enum. Unmapped labels (e.g. "Pickup Completed" — no shipment state)
+// fall through unchanged in orderQueryParams and simply match nothing.
+export const ORDER_STATUS_TO_API: Record<string, string> = {
+  "To be Packed":       "AWAITING_PACK_CONFIRM",
+  "Ready":              "PACKED",
+  "Assigned":           "ASSIGNED",
+  "Picked":             "PICKED",
+  "Out for Delivery":   "OUT_FOR_DELIVERY",
+  "Reached Delivery":   "RIDER_REACHED",
+  "Delivered":          "DELIVERED",
+  "Delivery Attempted": "FAILED",
+  "RTO":                "RTO",
 };
 
 // ✅ VERIFIED enum: PENDING | APPROVED | REJECTED (mapStatus lowercases first).
@@ -313,6 +465,7 @@ const KYC_STATUS_MAP: Record<string, KycStatus> = {
 // with design): on-shift & working → Active; on shift but paused/located-unknown
 // → Inactive; off shift → Not Present.
 const PRESENCE_STATUS_MAP: Record<string, RiderPresenceStatus> = {
+  available:              "Active",   // bare "AVAILABLE" appears on stage — on-shift & available → Active
   available_in_store:     "Active",
   available_outside_store:"Active",
   on_shipment:            "Active",
@@ -323,8 +476,8 @@ const PRESENCE_STATUS_MAP: Record<string, RiderPresenceStatus> = {
 };
 
 // ✅ VERIFIED: GET /shipments requires `tab` as kebab-case. Frontend OrderTab
-// labels ("To Assign") → API values. "Packing" exists but the backend returns
-// INTERNAL_ERROR (ERPNext webhook not implemented yet).
+// labels ("To Assign") → API values. "Packing" is now live (FE API Contract
+// §11: tab=packing → AWAITING_PACK_CONFIRM shipments); the old 501 is gone.
 export const ORDER_TAB_API: Record<string, string> = {
   "Packing":     "packing",
   "To Assign":   "to-assign",
@@ -334,16 +487,18 @@ export const ORDER_TAB_API: Record<string, string> = {
 };
 
 // Logs timeline transitions carry a shipment `to_state`; map it onto the limited
-// LogStatus badge set. picked/en_route have no distinct badge (UI-model gap), so
-// they fall under "Order Assigned" — the closest in-progress label.
+// LogStatus badge set. The pre-terminal states have no distinct badge (UI-model
+// gap), so they fall under "Order Assigned" — the closest in-progress label.
 const LOG_STATE_MAP: Record<string, LogStatus> = {
-  created:   "Order Assigned",
-  assigned:  "Order Assigned",
-  picked:    "Order Assigned",
-  en_route:  "Order Assigned",
-  delivered: "Delivered",
-  failed:    "Delivery Attempted",
-  rto:       "Delivery Attempted",
+  awaiting_pack_confirm: "Order Assigned",
+  packed:                "Order Assigned",
+  assigned:              "Order Assigned",
+  picked:                "Order Assigned",
+  out_for_delivery:      "Order Assigned",
+  rider_reached:         "Order Assigned",
+  delivered:             "Delivered",
+  failed:                "Delivery Attempted",
+  rto:                   "Delivery Attempted",
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -357,8 +512,9 @@ function mapStatus<T extends string>(
   return map[value.toLowerCase()] ?? map[value] ?? fallback;
 }
 
-function initialsFrom(name: string): string {
-  const parts = name.trim().split(/\s+/);
+function initialsFrom(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "—";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
@@ -416,6 +572,9 @@ export function adaptShipment(raw: RawShipment): Order {
     .join(" ");
   return {
     id:              raw.saleor_order_id,
+    // shipment_id (= fulfillment id) is what the detail/logs/action routes key
+    // on; saleor_order_id stays the display id + row key. Board nav uses this.
+    shipmentId:      raw.shipment_id,
     customerName:    raw.customer_name ?? "",
     orderTime:       fmtDateTime(raw.created_at),
     deliveryAddress: addr,
@@ -430,12 +589,15 @@ export function adaptShipment(raw: RawShipment): Order {
     // wrong "Unassigned"; the name needs the unified Order-Detail (§6 #4).
     rider: raw.rider_id ? { id: raw.rider_id, name: raw.rider_id, phone: "" } : null,
 
+    // SLA End column → delivered_at (when the shipment was actually delivered);
+    // "—" until then. (No original_promise_eta on the list row — §6 #6.)
+    eta:              raw.delivered_at ? fmtDateTime(raw.delivered_at) : "—",
+
     // ⛔ Not present in the list row — these need the unified Order-Detail
     // endpoint (§6 #4) / promise engine (§6 #6). Empty/default in live mode.
     customerPhone:    "",
     merchant:         "",
     deliverySlot:     "",
-    eta:              "",            // SLA End — no field (§6 #6)
     delayMinutes:     0,
     totalWeight:      "",
     deliveryOtp:      null,
@@ -443,6 +605,142 @@ export function adaptShipment(raw: RawShipment): Order {
     monitoringStatus: "On Time",     // no SLA/monitoring field
     items:            [],
     timeline:         [],
+  };
+}
+
+/** Sum per-item "Weight" labels (e.g. "500g", "1.5 kg") × qty into one display
+ *  string. Returns grams as "Ng" under 1kg, else "N.NN kg". Empty when no item
+ *  carries a parseable weight (the payload has no order-level total weight). */
+function sumItemWeights(items: OrderItem[]): string {
+  let grams = 0;
+  let matched = false;
+  for (const it of items) {
+    const m = (it.weight ?? "").match(/([\d.]+)\s*(kg|g)?/i);
+    if (!m) continue;
+    const value = parseFloat(m[1]);
+    if (Number.isNaN(value)) continue;
+    const inGrams = /kg/i.test(m[2] ?? "") ? value * 1000 : value;
+    grams += inGrams * (it.qty || 1);
+    matched = true;
+  }
+  if (!matched) return "";
+  return grams >= 1000 ? `${(grams / 1000).toFixed(2)} kg` : `${grams} g`;
+}
+
+// ── SLA / monitoring resolvers ────────────────────────────────────────────────
+
+const TERMINAL_STATES = new Set(["DELIVERED", "FAILED", "RTO", "RTO_COMPLETE"]);
+
+function resolveMonitoringStatus(raw: RawShipmentDetail): MonitoringStatus {
+  const ms = (raw.monitoring_status ?? "").toUpperCase();
+  if (ms === "BREACH" || ms === "BREACHED" || ms === "CRITICAL") return "Breach";
+  if (ms === "AT_RISK")                                           return "At Risk";
+  if (ms === "ON_TRACK" || ms === "ON_TIME")                     return "On Time";
+  // No field from backend — fall back to "On Time" (safe default for terminal orders).
+  return "On Time";
+}
+
+function resolveDelayMinutes(raw: RawShipmentDetail): number {
+  if (raw.delay_seconds != null) return Math.max(0, Math.round(raw.delay_seconds / 60));
+  // Derive from original_promise_eta vs now for active (non-terminal) shipments.
+  if (raw.original_promise_eta && !TERMINAL_STATES.has((raw.state ?? "").toUpperCase())) {
+    const diffMs = Date.now() - new Date(raw.original_promise_eta).getTime();
+    if (!Number.isNaN(diffMs) && diffMs > 0) return Math.round(diffMs / 60_000);
+  }
+  return 0;
+}
+
+function resolveEta(raw: RawShipmentDetail, eddText: string | null | undefined): string {
+  // If backend gives a recalculated or original promise ETA, format it as a time.
+  const isoEta = raw.updated_promise_eta ?? raw.original_promise_eta;
+  if (isoEta) return fmtTime(isoEta);
+  return eddText ?? "";
+}
+
+/**
+ * Unified Order Detail (B2): RawShipmentDetail → Order. Prefers the order-service
+ * `order` block for customer/items/totals/rider; falls back to the last-mile
+ * header when the order hop is unavailable (`order_unavailable:true`). The
+ * timeline always comes from the last-mile side.
+ */
+export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
+  const o = raw.order ?? undefined;
+  const dd = o?.delivery_details ?? undefined;
+
+  const items: OrderItem[] = (o?.items ?? []).map((it) => {
+    const weight = it.attributes?.find(a => (a.name ?? "").toLowerCase() === "weight")?.value ?? undefined;
+    return {
+      name:   [it.product_name, it.variant_name].filter(Boolean).join(" — ") || "Item",
+      qty:    it.qty ?? 0,
+      unit:   it.variant_name ?? undefined,
+      price:  it.line_total?.amount ?? it.unit_price?.amount ?? undefined,
+      image:  it.image_url ?? undefined,
+      weight,
+    };
+  });
+
+  const orderValue = o?.item_total?.amount ?? 0;
+  // Total Weight: sum the per-item "Weight" attributes (g / kg → grams), shown as
+  // a friendly label. Items without a parseable weight are skipped; blank if none.
+  const totalWeight = sumItemWeights(items);
+
+  // Timeline: transitions + delivery_proof → readable OrderEvent rows (IST time).
+  // When a delivery_proof exists it supersedes the DELIVERED transition (same event,
+  // richer data) — skip the raw transition to avoid a duplicate "Delivered" row.
+  const hasDeliveryProof = (raw.timeline ?? []).some((t) => t.kind === "delivery_proof");
+  const timeline: OrderEvent[] = (raw.timeline ?? [])
+    .filter((t) => {
+      if (t.kind === "evidence") return false;
+      if (hasDeliveryProof && t.kind === "transition" && (t.to_state ?? "").toLowerCase() === "delivered") return false;
+      return true;
+    })
+    .map((t) => ({
+      event:
+        t.kind === "delivery_proof"
+          ? `Delivered${t.receiver_name ? ` to ${t.receiver_name}` : ""}`
+          : mapStatus(ORDER_STATUS_MAP, t.to_state, "Assigned"),
+      time:  fmtDateTime(t.at),
+      actor: (t.actor as EventActor) ?? "system",
+    }));
+
+  const rider = o?.rider?.name || o?.rider?.id
+    ? { id: o!.rider!.id ?? raw.rider_id ?? "", name: o!.rider!.name ?? (raw.rider_id ?? ""), phone: o!.rider!.phone ?? "" }
+    : raw.rider_id
+      ? { id: raw.rider_id, name: raw.rider_id, phone: "" }
+      : null;
+
+  return {
+    id:              raw.saleor_order_id,
+    shipmentId:      raw.shipment_id,
+    deliveryNote:    o?.delivery_note ?? undefined,
+    orderUnavailable: raw.order_unavailable ?? !o,
+    customerName:    dd?.name ?? "",
+    customerPhone:   dd?.phone ?? "",
+    orderTime:       "",
+    // No merchant NAME on this payload — only raw.store_id. Resolved store-side
+    // in fetchOrderById (store-list lookup), so it's left blank here.
+    merchant:        "",
+    // No scheduled delivery WINDOW in this instant-delivery flow — the only
+    // delivery-time signal is the EDD (edd_text, e.g. "Arriving by 11:42 am"),
+    // which the header meta surfaces as the "Slot". Same source as `eta` below.
+    deliverySlot:    o?.edd_text ?? "",
+    deliveryAddress: dd?.address ?? "",
+    fullAddress:     dd?.address ?? "",
+    eta:             resolveEta(raw, o?.edd_text),
+    delayMinutes:    resolveDelayMinutes(raw),
+    orderValue,
+    totalWeight,
+    deliveryOtp:     null,
+    dispatchClass:   "Ambient",
+    monitoringStatus: resolveMonitoringStatus(raw),
+    rider,
+    payment: {
+      type:   dd?.payment_mode === "PREPAID" ? "Prepaid" : "COD",
+      amount: orderValue,
+    },
+    status:          mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed"),
+    items,
+    timeline,
   };
 }
 
@@ -467,6 +765,31 @@ export function adaptShipmentsPage(raw: RawShipmentsPage): OrdersResponse {
   };
 }
 
+/**
+ * Rider stats (B3) → the profile's perf fields (overlaid onto RiderDetail).
+ * Maps the 30-day window onto Success Rate + Performance (Total/On-Time/Late/
+ * Failed). `totalDeliveries` uses the window `delivered` count — the deployed
+ * contract has NO lifetime total. `todaysDeliveries` is NOT in the contract, so
+ * it's intentionally omitted here (stays the support-context placeholder).
+ */
+export function adaptRiderStats(
+  raw: RawRiderStats,
+): Pick<RiderDetail, "successRate" | "totalDeliveries" | "perfTotal" | "perfOnTime" | "perfLate" | "perfFailed"> {
+  return {
+    successRate:     raw.success_rate != null ? Math.round(raw.success_rate * 1000) / 10 : 0, // 0.8636 → 86.4 (%)
+    totalDeliveries: raw.delivered ?? 0,   // window delivered (no lifetime field — gap)
+    perfTotal:       raw.total_terminal ?? 0,
+    perfOnTime:      raw.on_time ?? 0,
+    perfLate:        raw.late ?? 0,
+    // §5.5 Performance has 4 cards (Total/On Time/Late/Failed) and no RTO card, so
+    // Total = On Time + Late + Failed must hold: On Time + Late = delivered and
+    // Failed = every non-delivered terminal order = failed + RTO (the same
+    // non-success set the success_rate denominator uses). Folding RTO in here
+    // keeps the breakdown reconciled with Total instead of dropping RTO.
+    perfFailed:      (raw.failed ?? 0) + (raw.rto ?? 0),
+  };
+}
+
 export function adaptRiderRow(raw: RawRider): RiderRow {
   return {
     // ✅ VERIFIED: support-context keys on the uuid (rider_code → 500), and the
@@ -477,8 +800,11 @@ export function adaptRiderRow(raw: RawRider): RiderRow {
     phone:         raw.phone,
     // No warehouse NAME in this endpoint — only the store code is available.
     warehouse:     raw.store_id ?? "",
-    // No last-present-on field; last_location_at is the closest signal.
+    // No last-present-on field; last_location_at is the closest signal. The IST
+    // day is kept alongside the display string so the Last-Present date filter
+    // can match the column exactly (see fetchRiderRoster).
     lastPresentOn: raw.last_location_at ? fmtDateTime(raw.last_location_at) : "—",
+    lastPresentDay: raw.last_location_at ? istDay(raw.last_location_at) : "",
     kycStatus:     mapStatus(KYC_STATUS_MAP, raw.kyc_status, "Pending"),
     currentStatus: mapStatus(PRESENCE_STATUS_MAP, raw.status, "Not Present"),
     // This endpoint returns NO punch-in/out — needs the attendance endpoint.
@@ -502,21 +828,72 @@ export function adaptAvailableRider(raw: RawAvailableRider): EligibleRider {
   const mins = since
     ? Math.max(0, Math.round((Date.now() - new Date(since).getTime()) / 60_000))
     : 0;
+  // Tolerate both the documented (rider_id/full_name) and roster-style (id/name)
+  // field naming — the live /riders/available shape wasn't verified at build.
+  const name = raw.full_name ?? raw.name ?? "";
   return {
-    id:               raw.rider_id,
-    name:             raw.full_name,
-    phone:            raw.phone,
-    initials:         initialsFrom(raw.full_name),
+    id:               raw.rider_id ?? raw.id ?? "",
+    name,
+    phone:            raw.phone ?? "",
+    initials:         initialsFrom(name),
     idleSinceMinutes: mins,
     idleSinceDisplay: mins > 0 ? `${mins} min` : "just now",
   };
 }
 
-/** Shipment logs (§5.6): kind-tagged timeline[] → flat LogEntry rows. */
-export function adaptShipmentLogs(raw: RawShipmentLogs): LogEntry[] {
-  const orderId = raw.saleor_order_id;
-  // The logs payload has no rider NAME — only rider_id on the header.
-  const riderName = raw.rider_id ?? "—";
+/** Roster rider (GET /riders) → ShiftRider for the panel tab fallback.
+ *  Used when presence sections are empty (no active shift sessions in staging). */
+export function adaptRiderToShiftRider(raw: RawRider): ShiftRider {
+  return {
+    id:       raw.id,
+    name:     raw.full_name ?? "",
+    phone:    raw.phone ?? "",
+    initials: initialsFrom(raw.full_name),
+    load:     raw.active_shipments_count ?? null,
+  };
+}
+
+/** Available rider (assign drawer) → ShiftRider for the "In Store" panel tab.
+ *  Used when presence in_store section is empty (e.g. rider hasn't started a
+ *  shift session but IS available to take orders). */
+export function adaptAvailableRiderToShiftRider(raw: RawAvailableRider): ShiftRider {
+  const name = raw.full_name ?? raw.name ?? "";
+  return {
+    id:       raw.rider_id ?? raw.id ?? "",
+    name,
+    phone:    raw.phone ?? "",
+    initials: initialsFrom(name),
+    load:     raw.active_shipments ?? raw.active_shipments_count ?? null,
+  };
+}
+
+/**
+ * Decode a Saleor base64 global ID to a short display string.
+ * Saleor encodes "TypeName:databaseId" in base64 (URL-safe variant uses "--" for "==").
+ * Returns "#N" when the inner id is an integer (e.g. "#1229"), "#abcd1234" (first 8
+ * hex chars of a UUID inner id) when not, or null if the string isn't a valid Saleor id.
+ */
+function decodeSaleorId(id: string): string | null {
+  if (!id || id.length < 4) return null;
+  const padded = id.replace(/--$/, "==").replace(/-$/, "=");
+  try {
+    const decoded = Buffer.from(padded, "base64").toString("utf8");
+    const colon = decoded.indexOf(":");
+    if (colon < 0) return null;
+    const inner = decoded.slice(colon + 1).trim();
+    if (/^\d+$/.test(inner)) return `#${inner}`;
+    const hex = inner.replace(/-/g, "").slice(0, 8);
+    if (hex.length >= 6) return `#${hex}`;
+  } catch { /* not valid base64 */ }
+  return null;
+}
+
+/** Shipment logs (§5.6): kind-tagged timeline[] → flat LogEntry rows.
+ *  Pass `resolvedRiderName` when you have already fetched the rider's display
+ *  name (e.g. via support-context) — avoids showing raw rider_id UUIDs. */
+export function adaptShipmentLogs(raw: RawShipmentLogs, resolvedRiderName?: string): LogEntry[] {
+  const orderId  = decodeSaleorId(raw.saleor_order_id) ?? `#${(raw.shipment_id ?? "").slice(0, 8)}`;
+  const riderName = resolvedRiderName ?? (raw.rider_id ? `#${raw.rider_id.slice(0, 8)}` : "—");
   return (raw.timeline ?? [])
     .filter((t) => t.kind === "transition" || t.kind === "delivery_proof")
     .map((t, i) => ({
@@ -535,12 +912,14 @@ export function adaptShipmentLogs(raw: RawShipmentLogs): LogEntry[] {
 
 /** Per-rider shipment → the profile's Management → Orders row (§5.5). */
 export function adaptRiderShipment(raw: RawRiderShipment): RiderCurrentOrder {
+  const dateIso = raw.delivered_at ?? raw.assigned_at ?? raw.created_at;
   return {
-    orderId:  raw.saleor_order_id,
+    orderId:  raw.shipment_id,   // UUID — matches the /orders/[id] route key
     location: [raw.delivery_address_line1, raw.delivery_address_pincode]
       .filter(Boolean)
       .join(" "),
-    date:     fmtDateTime(raw.delivered_at ?? raw.assigned_at ?? raw.created_at),
+    date:     fmtDateTime(dateIso),
+    dateDay:  dateIso ? istDay(dateIso) : "",
     status:   mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed"),
   };
 }
@@ -548,12 +927,12 @@ export function adaptRiderShipment(raw: RawRiderShipment): RiderCurrentOrder {
 export function adaptPresenceRider(raw: RawPresenceRider): ShiftRider {
   return {
     id:       raw.rider_id,
-    name:     raw.full_name,
-    phone:    raw.phone,
+    name:     raw.full_name ?? "",
+    phone:    raw.phone ?? "",
     initials: initialsFrom(raw.full_name),
     load:     raw.active_shipments ?? null,
-    // Presence has no return-ETA field; the Busy-tab ETA column has no source.
-    eta:      undefined,
+    // B7: next_eta = the rider's earliest active-shipment SLA (Busy-tab ETA col).
+    eta:      raw.next_eta ? fmtTime(raw.next_eta) : undefined,
   };
 }
 
@@ -607,29 +986,53 @@ const NO_DATA = "—";
 export function adaptSupportContext(raw: RawSupportContext): RiderDetail {
   const r = raw.rider;
   const status = mapStatus(PRESENCE_STATUS_MAP, r.status, "Not Present");
-  return {
-    // ✅ real
-    id:        r.riderCode ?? r.id,   // display code (header)
-    uuid:      r.id,                  // API key for qr-session/attendance writes
-    name:      r.fullName,
-    initials:  initialsFrom(r.fullName),
-    phone:     r.phone,
-    status,
-    homeStore: r.storeId ?? NO_DATA,   // store CODE only (no name available)
 
-    // ⏳ no source yet (§6 stats / KYC-detail / bank) — honest placeholders
+  // B9/C2: flatten all KYC documents' `fields` into one lookup. Values are
+  // already masked server-side where sensitive, so we surface them as-is.
+  const pf: Record<string, string> = {};
+  for (const d of raw.profile?.documents ?? []) {
+    for (const [k, v] of Object.entries(d.fields ?? {})) {
+      if (v != null && v !== "") pf[k] = v;
+    }
+  }
+  const field = (...keys: string[]) => {
+    for (const k of keys) if (pf[k]) return pf[k];
+    return NO_DATA;
+  };
+
+  return {
+    // ✅ real — all verified against live stage response 2026-06-12
+    id:          r.riderCode ?? r.id,
+    uuid:        r.id,
+    name:        r.fullName,
+    initials:    initialsFrom(r.fullName),
+    phone:       r.phone,
+    email:       r.email ?? undefined,
+    status,
+    // Prefer the profile block's KYC status (the reviewer source) when present.
+    kycStatus:   mapStatus(KYC_STATUS_MAP, raw.profile?.kyc_status ?? r.kycStatus, "Pending"),
+    suspended:   r.suspendedAt !== null && r.suspendedAt !== undefined,
+    suspendedAt: r.suspendedAt ? fmtDateTime(r.suspendedAt) : null,
+    homeStore:   r.storeId ?? NO_DATA,
+
+    // ✅ B9/C2: bank/identity fields from profile.documents (masked server-side).
+    pan:              field("pan_number"),
+    aadhar:           field("aadhaar_number"),
+    accountHolder:    field("account_holder_name"),
+    accountNumber:    field("account_number"),
+    ifscCode:         field("ifsc_code"),
+    drivingLicense:   field("dl_number"),
+    // Registration = the RC (Registration Certificate) number — the live key is
+    // `rc_number` (verified on stage); the others are tolerated aliases.
+    registration:     field("rc_number", "registration_number", "vehicle_registration"),
+    // Vehicle type/brand have no key in the document fields yet → placeholders (gap).
+    vehicleType:      field("vehicle_type"),
+    brand:            field("vehicle_brand"),
+
+    // ⏳ no source on this endpoint — overlaid by /stats (§4 B3) in fetchRiderDetail
     rating:           0,
     totalDeliveries:  0,
     todaysDeliveries: 0,
-    vehicleType:      NO_DATA,
-    registration:     NO_DATA,
-    pan:              NO_DATA,
-    aadhar:           NO_DATA,
-    accountHolder:    NO_DATA,
-    accountNumber:    NO_DATA,
-    brand:            NO_DATA,
-    drivingLicense:   NO_DATA,
-    ifscCode:         NO_DATA,
     successRate:      0,
     perfTotal:        0,
     perfOnTime:       0,
@@ -649,10 +1052,42 @@ export function adaptSupportContext(raw: RawSupportContext): RiderDetail {
   };
 }
 
+/**
+ * Fallback: build a RiderDetail from a list-row RawRider when support-context
+ * returns 500. Gives us name/phone/status/kycStatus/suspended; everything else
+ * is an honest "—"/0 placeholder, identical to what adaptSupportContext returns
+ * for fields it can't source.
+ */
+export function adaptRiderAsDetail(raw: RawRider): RiderDetail {
+  const status = mapStatus(PRESENCE_STATUS_MAP, raw.status, "Not Present");
+  return {
+    id:          raw.rider_code ?? raw.id,
+    uuid:        raw.id,
+    name:        raw.full_name,
+    initials:    initialsFrom(raw.full_name),
+    phone:       raw.phone,
+    status,
+    kycStatus:   mapStatus(KYC_STATUS_MAP, raw.kyc_status, "Pending"),
+    suspended:   raw.suspended ?? false,
+    suspendedAt: null,
+    homeStore:   raw.store_id ?? NO_DATA,
+    // ⏳ no source in list row — honest placeholders
+    rating: 0, totalDeliveries: 0, todaysDeliveries: 0,
+    vehicleType: NO_DATA, registration: NO_DATA, pan: NO_DATA,
+    aadhar: NO_DATA, accountHolder: NO_DATA, accountNumber: NO_DATA,
+    brand: NO_DATA, drivingLicense: NO_DATA, ifscCode: NO_DATA,
+    successRate: 0, perfTotal: 0, perfOnTime: 0, perfLate: 0, perfFailed: 0,
+    todayAttendance: { checkIn: NO_DATA, checkOut: NO_DATA, hoursWorked: NO_DATA, status },
+    currentOrders: [],
+    attendanceHistory: [],
+  };
+}
+
 /** One attendance session → a profile attendance-history row. */
 function adaptAttendanceSession(s: RawAttendanceSession): RiderAttendanceRecord {
   return {
     date:         fmtDate(s.login_at),
+    dateDay:      s.login_at ? istDay(s.login_at) : "",
     checkIn:      fmtTime(s.login_at),
     checkOut:     fmtTime(s.logout_at),
     hoursWorked:  fmtDuration(s.duration_minutes),
@@ -669,9 +1104,14 @@ function adaptAttendanceSession(s: RawAttendanceSession): RiderAttendanceRecord 
 
 /**
  * Overlay attendance onto a RiderDetail: builds the history table (newest first)
- * and the "Today's Attendance" card (populated only if the latest session is
- * today in IST, else left as "—"). Returns just the attendance slice so callers
- * can spread it over the support-context result.
+ * and the "Today's Attendance" card. The card is a DAILY ROLL-UP across every
+ * session the rider logged in for today (IST) — same shape as the store
+ * attendance rollup (first_login_at / last_logout_at / worked_minutes):
+ *   • Check-in    = the FIRST login today (not the most recent session).
+ *   • Check-out   = the LAST logout today, or "—" while a session is still open.
+ *   • Hours Worked = SUM of today's session durations.
+ * All "—" when the rider has no session that started today. Returns just the
+ * attendance slice so callers can spread it over the support-context result.
  */
 export function adaptAttendance(
   raw: RawAttendance,
@@ -682,16 +1122,25 @@ export function adaptAttendance(
   );
   const history = sessions.map(adaptAttendanceSession);
 
-  const latest = sessions[0];
   const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: IST });
-  const isToday = latest && istDay(latest.login_at) === todayKey;
+  // Sessions that STARTED today (IST), newest-first (inherits the sort above).
+  const todaySessions = sessions.filter((s) => s.login_at && istDay(s.login_at) === todayKey);
+  const hasToday = todaySessions.length > 0;
+  const firstLogin = hasToday ? todaySessions[todaySessions.length - 1].login_at : null; // earliest
+  const stillOnShift = todaySessions.some((s) => !s.logout_at); // an open session today
+  const lastLogout = todaySessions
+    .map((s) => s.logout_at)
+    .filter((x): x is string => Boolean(x))
+    .sort()
+    .at(-1) ?? null;
+  const totalMinutes = todaySessions.reduce((sum, s) => sum + (s.duration_minutes ?? 0), 0);
 
   return {
     attendanceHistory: history,
     todayAttendance: {
-      checkIn:     isToday ? fmtTime(latest.login_at)            : "—",
-      checkOut:    isToday ? fmtTime(latest.logout_at)           : "—",
-      hoursWorked: isToday ? fmtDuration(latest.duration_minutes) : "—",
+      checkIn:     hasToday ? fmtTime(firstLogin) : "—",
+      checkOut:    stillOnShift ? "—" : (lastLogout ? fmtTime(lastLogout) : "—"),
+      hoursWorked: hasToday && totalMinutes > 0 ? fmtDuration(totalMinutes) : "—",
       status,
     },
   };
@@ -699,16 +1148,17 @@ export function adaptAttendance(
 
 // ─── Settings / config (§5.9, §6 #12) ──────────────────────────────────────
 
-// 📄 DOCUMENTED config knob keys (§6 #12) ↔ DispatchSettings fields.
-// ⚠️ autoAssignTimeoutPct ↔ auto_assignment_timeout_sec: the API stores SECONDS
-// but the UI labels this "%". Unit mismatch — confirm with backend/design.
+// 📄 FE API Contract §9 (C4): config is THREE grouped keys with object values
+// (validated, strict — unknown keys → 422). The old flat per-knob keys are gone.
+//   dispatch.settings: { enabled, breach_threshold_pct, second_breach_threshold_pct, auto_assignment_timeout }
+//   otp.value_based:   { enabled, threshold_inr }
+//   geofence:          { enabled, radius_meters }
+// ⚠️ auto_assignment_timeout: contract says ">=0" (no unit); UI labels it "%".
+// Sent as-is — confirm the unit with backend.
 export const SETTINGS_CONFIG_KEYS = {
-  secondBreachThresholdPct: "second_breach_threshold_pct",
-  autoAssignTimeoutPct:     "auto_assignment_timeout_sec",
-  valueBasedOtpAmount:      "value_based_otp_threshold_inr",
-  otpEnabled:               "value_based_otp_enabled",
-  geofenceRadiusMeters:     "geofence_radius_m",
-  geofenceEnabled:          "geofence_enabled",
+  dispatch: "dispatch.settings",
+  otp:      "otp.value_based",
+  geofence: "geofence",
 } as const;
 
 // 📄 DOCUMENTED (§5.9): GET /config → DispatchConfigVersion[].
@@ -853,7 +1303,9 @@ export function adaptStoreAttendanceRow(raw: RawStoreAttendanceRow): StoreAttend
   };
 }
 
-/** Overlay the current config-knob values onto a base DispatchSettings. */
+/** Overlay the current grouped config values onto a base DispatchSettings (C4).
+ *  Each config key now holds an OBJECT (dispatch.settings / otp.value_based /
+ *  geofence); we read the nested fields with per-field fallbacks. */
 export function applyConfigVersions(
   base: DispatchSettings,
   versions: RawConfigVersion[],
@@ -862,23 +1314,33 @@ export function applyConfigVersions(
   for (const v of versions ?? []) {
     if (v.isCurrent !== false) current.set(v.configKey, v.configValue);
   }
-  const num = (key: string, fallback: number): number => {
+  const group = (key: string): Record<string, unknown> => {
     const v = current.get(key);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  };
+  const num = (o: Record<string, unknown>, k: string, fallback: number): number => {
+    const v = o[k];
     if (typeof v === "number") return v;
     if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) return Number(v);
     return fallback;
   };
-  const bool = (key: string, fallback: boolean): boolean =>
-    typeof current.get(key) === "boolean" ? (current.get(key) as boolean) : fallback;
+  const bool = (o: Record<string, unknown>, k: string, fallback: boolean): boolean =>
+    typeof o[k] === "boolean" ? (o[k] as boolean) : fallback;
+
+  const dispatch = group(SETTINGS_CONFIG_KEYS.dispatch);
+  const otp = group(SETTINGS_CONFIG_KEYS.otp);
+  const geo = group(SETTINGS_CONFIG_KEYS.geofence);
 
   return {
     ...base,
-    secondBreachThresholdPct: num(SETTINGS_CONFIG_KEYS.secondBreachThresholdPct, base.secondBreachThresholdPct),
-    autoAssignTimeoutPct:     num(SETTINGS_CONFIG_KEYS.autoAssignTimeoutPct, base.autoAssignTimeoutPct),
-    valueBasedOtpAmount:      num(SETTINGS_CONFIG_KEYS.valueBasedOtpAmount, base.valueBasedOtpAmount),
-    otpEnabled:               bool(SETTINGS_CONFIG_KEYS.otpEnabled, base.otpEnabled),
-    geofenceRadiusMeters:     num(SETTINGS_CONFIG_KEYS.geofenceRadiusMeters, base.geofenceRadiusMeters),
-    geofenceEnabled:          bool(SETTINGS_CONFIG_KEYS.geofenceEnabled, base.geofenceEnabled),
+    dispatchEnabled:          bool(dispatch, "enabled", base.dispatchEnabled),
+    breachThresholdPct:       num(dispatch, "breach_threshold_pct", base.breachThresholdPct),
+    secondBreachThresholdPct: num(dispatch, "second_breach_threshold_pct", base.secondBreachThresholdPct),
+    autoAssignTimeoutPct:     num(dispatch, "auto_assignment_timeout", base.autoAssignTimeoutPct),
+    otpEnabled:               bool(otp, "enabled", base.otpEnabled),
+    valueBasedOtpAmount:      num(otp, "threshold_inr", base.valueBasedOtpAmount),
+    geofenceEnabled:          bool(geo, "enabled", base.geofenceEnabled),
+    geofenceRadiusMeters:     num(geo, "radius_meters", base.geofenceRadiusMeters),
   };
 }
 
@@ -1035,5 +1497,35 @@ export function adaptFailedDeliveryRow(raw: RawFailedDeliveryRow): FailedDeliver
     failedAt:  raw.failedAt ? fmtDateTime(raw.failedAt) : null,
     rtoAt:     raw.rtoAt ? fmtDateTime(raw.rtoAt) : null,
     updatedAt: fmtDateTime(raw.updatedAt),
+  };
+}
+
+// ─── Suspension history (§5.4) ───────────────────────────────────────────────
+// ✅ VERIFIED 2026-06-12: GET /riders/:id/suspension-history →
+// { items[{ id, action, reason, actor_user_id, created_at }], page, pageSize, total }.
+// accessible to lm_store_manager | lm_ops_admin (dispatcher → INSUFFICIENT_SCOPE).
+
+export interface RawSuspensionEvent {
+  id:            string;
+  action:        string;        // "SUSPENDED" | "REINSTATED"
+  reason:        string | null;
+  actor_user_id: string;
+  created_at:    string;
+}
+
+export interface RawSuspensionHistoryPage {
+  items?:    RawSuspensionEvent[];
+  page?:     number;
+  pageSize?: number;
+  total?:    number;
+}
+
+export function adaptSuspensionEvent(raw: RawSuspensionEvent): SuspensionEvent {
+  return {
+    id:          raw.id,
+    action:      raw.action as SuspensionEvent["action"],
+    reason:      raw.reason,
+    actorUserId: raw.actor_user_id,
+    createdAt:   fmtDateTime(raw.created_at),
   };
 }

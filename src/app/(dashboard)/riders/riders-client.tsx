@@ -33,32 +33,34 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
+import { toast } from "sonner";
 import {
   fetchRiderRosterMetrics,
   fetchRiderRoster,
+  exportRidersCsv,
+  fetchStoreList,
 } from "@/lib/services";
+import type { FilterSelectOption } from "./roster-filters";
+import { downloadBlob } from "@/lib/utils";
 import {
   DEFAULT_RIDER_FILTERS,
   type RiderRow,
   type RiderRosterFilters,
   type RiderRosterMetrics,
 } from "@/types/dashboard";
-import { FilterTextInput, FilterSelect } from "./roster-filters";
+import { FilterTextInput, FilterSelect, FilterDateInput } from "./roster-filters";
 import { RosterPagination } from "./roster-pagination";
 import { ReassignRiderDrawer } from "./reassign-rider-drawer";
 import { UpdateAttendanceDrawer } from "./update-attendance-drawer";
 
-// §5.4 filter dropdown option sets. Derived from mock warehouses + the spec's
-// presence taxonomy. Onboarding options are PROPOSED (the spec lists a "Select
-// Onboarding" filter but not its values → OQ-5/OQ-6).
-const WAREHOUSE_OPTIONS = [
-  "Koramangala DC",
-  "HSR Layout DC",
-  "Indiranagar DC",
-  "Whitefield DC",
-];
+// §5.4 filter dropdown option sets.
+// Current Status: the PRD's 3-state shift model (Active / Inactive / Not Present).
+// These values match RiderRow.currentStatus exactly; services filters by bucket
+// client-side because the API can't OR the multiple raw enums each bucket spans.
 const STATUS_OPTIONS = ["Active", "Inactive", "Not Present"];
-const ONBOARDING_OPTIONS = ["Onboarded", "Pending"]; // PROPOSED — OQ-6.
+// KYC filter (the "Overall KYC Status" column). Display values mirror the column
+// (Verified/Pending/Rejected); services maps them to the API kyc_status enum.
+const KYC_OPTIONS = ["Verified", "Pending", "Rejected"];
 
 // Rider detail route (§5.4 Rider column blue link → §5.5 Port View, built in
 // the batch wave). id encoded per the house rule.
@@ -101,6 +103,27 @@ export function RidersClient() {
     fetchRiderRosterMetrics().then(setMetrics).catch(() => setMetrics(null));
   }, []);
 
+  // Warehouse filter options come from the live store list (the dropdown shows
+  // each store's NAME but the filter sends its store CODE, which is what the API
+  // store_id param expects). Empty on failure → the dropdown degrades to none.
+  const [warehouseOptions, setWarehouseOptions] = React.useState<FilterSelectOption[]>([]);
+  React.useEffect(() => {
+    fetchStoreList()
+      .then((stores) =>
+        setWarehouseOptions(stores.map((s) => ({ label: s.name, value: s.store_id }))),
+      )
+      .catch(() => setWarehouseOptions([]));
+  }, []);
+
+  // store CODE → display NAME. The roster endpoint only returns store_id (the
+  // code), so the Warehouse column resolves the name from the store list (same
+  // source as the dropdown). Falls back to the code when a store isn't listed.
+  const storeNameById = React.useMemo(() => {
+    const m = new Map<string, string>();
+    for (const o of warehouseOptions) if (typeof o !== "string") m.set(o.value, o.label);
+    return m;
+  }, [warehouseOptions]);
+
   React.useEffect(() => {
     setLoading(true);
     setError(null);
@@ -117,6 +140,20 @@ export function RidersClient() {
         setError(e?.message || "Couldn't load riders. Please try again.");
       })
       .finally(() => setLoading(false));
+  }, [filters]);
+
+  // §5.4 directory CSV export (B8) — server returns the CURRENT filtered view.
+  const [exporting, setExporting] = React.useState(false);
+  const handleExport = React.useCallback(async () => {
+    setExporting(true);
+    try {
+      const blob = await exportRidersCsv(filters);
+      downloadBlob(blob, "riders.csv");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't export riders.");
+    } finally {
+      setExporting(false);
+    }
   }, [filters]);
 
   // KPI strip (§5.4, 5 cards).
@@ -157,7 +194,7 @@ export function RidersClient() {
       id: "warehouse",
       header: "Warehouse",
       width: "218.4px",
-      cell: (r) => <span className="text-xs font-normal leading-[140%] text-black">{r.warehouse}</span>,
+      cell: (r) => <span className="text-xs font-normal leading-[140%] text-black">{storeNameById.get(r.warehouse) ?? r.warehouse}</span>,
     },
     {
       id: "lastPresentOn",
@@ -214,23 +251,21 @@ export function RidersClient() {
       onChange={(v) => setFilter("warehouse", v)}
       placeholder="Select warehouse"
       ariaLabel="Filter by warehouse"
-      options={WAREHOUSE_OPTIONS}
+      options={warehouseOptions}
     />,
-    <FilterTextInput
+    <FilterDateInput
       key="f-date"
       value={filters.lastDate}
       onChange={(v) => setFilter("lastDate", v)}
-      placeholder="DD-MM-YYYY"
       ariaLabel="Filter by last present date"
-      icon="calendar"
     />,
     <FilterSelect
       key="f-onboarding"
       value={filters.onboarding}
       onChange={(v) => setFilter("onboarding", v)}
-      placeholder="Select Onboarding"
-      ariaLabel="Filter by onboarding status"
-      options={ONBOARDING_OPTIONS}
+      placeholder="Select KYC Status"
+      ariaLabel="Filter by KYC status"
+      options={KYC_OPTIONS}
     />,
     <FilterSelect
       key="f-status"
@@ -272,13 +307,15 @@ export function RidersClient() {
               table starts at the column headers) — removed. The Download action
               stays, right-aligned. */}
           <div className="flex shrink-0 items-center justify-end px-4 py-4">
-            {/* §5.4 top-right Download icon btn. (gap: export action not wired —
-                OQ-5; no export behavior designed.) */}
+            {/* §5.4 top-right Download icon btn → CSV export (B8) of the current
+                filtered directory view. */}
             <Button
               variant="default"
               size="icon"
               className="h-8 w-8 bg-brand-400 hover:bg-brand-400/90"
               aria-label="Export riders"
+              onClick={handleExport}
+              disabled={exporting}
             >
               <Download className="h-4 w-4" />
             </Button>

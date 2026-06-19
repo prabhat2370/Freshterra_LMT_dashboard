@@ -2,7 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 
-const PAGE_SIZE_OPTIONS = [13, 25, 50] as const;
+const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 
 export function RosterPagination({
   page,
@@ -18,13 +18,21 @@ export function RosterPagination({
   totalCount: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
-  /** Selectable rows-per-page options. Defaults to the roster's [13, 25, 50]. */
+  /** Selectable rows-per-page options. Defaults to PAGE_SIZE_OPTIONS [20, 50, 100]. */
   pageSizeOptions?: readonly number[];
   ariaLabel?: string;
 }) {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const canPrev = page > 1;
   const canNext = page < totalPages;
+
+  // Always include the active pageSize in the option list — a controlled
+  // <select value={pageSize}> whose value isn't among its <option>s throws a
+  // React warning and can desync SSR/client. Deterministic (no Date/random), so
+  // it stays hydration-safe.
+  const options = pageSizeOptions.includes(pageSize)
+    ? pageSizeOptions
+    : [...pageSizeOptions, pageSize].sort((a, b) => a - b);
 
   return (
     <nav
@@ -74,7 +82,7 @@ export function RosterPagination({
             aria-label="Rows per page"
             className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none"
           >
-            {pageSizeOptions.map((n) => (
+            {options.map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
