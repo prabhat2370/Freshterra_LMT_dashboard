@@ -44,7 +44,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { login, logout } from "@/lib/auth/auth";
-import { isAuthenticated, takeSessionEndReason } from "@/lib/auth/session";
+import { isAuthenticated, isSessionExpired, takeSessionEndReason } from "@/lib/auth/session";
 
 // Field length caps (A10) — generous, just to bound abuse/paste. RFC max email
 // length is 254; password upper bound is arbitrary-but-sane.
@@ -119,7 +119,12 @@ export function SignInView() {
       void logout();
       return;
     }
-    if (isAuthenticated()) {
+    // Only bounce an already-signed-in user onward when the session is genuinely
+    // valid. A present-but-EXPIRED token must NOT redirect — otherwise it pings
+    // back to a dashboard route whose AuthGate immediately returns here, causing a
+    // /signin ↔ /dashboard redirect loop (the "blinking" login page). Mirror the
+    // AuthGate guard: authenticated AND not expired.
+    if (isAuthenticated() && !isSessionExpired()) {
       router.replace(returnToRef.current ?? "/dashboard");
     }
   }, [router]);

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Clock, ChevronLeft, ChevronRight } from "lucide-react";
+import { Clock, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { SideDrawer, DRAWER_WIDTH_PX } from "@/components/dashboard/side-drawer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,7 +17,29 @@ export interface UpdateAttendanceDrawerProps {
   onOpenChange: (open: boolean) => void;
   riderId: string;
   riderName: string;
+  /** Rider's store code — sent as store_id for mark-present (required). */
+  storeId?: string;
   onUpdated?: (draft: AttendanceDraft) => void;
+  // Prefill values (ISO) — the drawer seeds the pickers from today's latest entry
+  // for convenience; submit still APPENDS a new entry (never edits in place).
+  initialPunchIn?: string;   // ISO
+  initialPunchOut?: string;  // ISO
+  initialReason?: string;
+}
+
+/** Format an ISO timestamp as the DateTimePicker's "DD/MM/YYYY, HH:MM AM/PM". */
+function isoToPickerValue(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  let h = d.getHours();
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  const min = String(d.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy}, ${String(h).padStart(2, "0")}:${min} ${ampm}`;
 }
 
 function extractHM(val: string): { h: number; m: number } | null {
@@ -42,16 +64,6 @@ function parseDateTime(val: string): Date | null {
   if (ap === "PM" && h !== 12) h += 12;
   if (ap === "AM" && h === 12) h = 0;
   return new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10), h, min);
-}
-
-function workedDuration(punchIn: string, punchOut: string): string | null {
-  if (!punchIn || !punchOut) return null;
-  const inT = extractHM(punchIn);
-  const outT = extractHM(punchOut);
-  if (!inT || !outT) return null;
-  let mins = outT.h * 60 + outT.m - (inT.h * 60 + inT.m);
-  if (mins < 0) mins += 24 * 60;
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
 
 // ─── DateTimePicker ──────────────────────────────────────────────────────────
@@ -170,7 +182,20 @@ function DateTimePicker({
         <span className={cn("text-[12px] font-bold leading-[16px] tracking-[0px]", value ? "text-black" : "text-text-grey font-normal")}>
           {value ? displayValue : placeholder}
         </span>
-        <Clock className="h-4 w-4 shrink-0 text-text-grey" aria-hidden="true" />
+        <div className="flex shrink-0 items-center gap-1">
+          {/* Clear (×) — removes the selected time so the field can be left empty. */}
+          {value && (
+            <button
+              type="button"
+              aria-label="Clear time"
+              onClick={(e) => { e.stopPropagation(); onChange(""); setOpen(false); }}
+              className="flex h-4 w-4 items-center justify-center rounded-full text-text-grey hover:bg-grey-100 hover:text-black"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          <Clock className="h-4 w-4 text-text-grey" aria-hidden="true" />
+        </div>
       </div>
 
       {/* Popup */}
@@ -340,7 +365,11 @@ export function UpdateAttendanceDrawer({
   onOpenChange,
   riderId,
   riderName,
+  storeId,
   onUpdated,
+  initialPunchIn,
+  initialPunchOut,
+  initialReason,
 }: UpdateAttendanceDrawerProps) {
   const [punchIn, setPunchIn] = React.useState("");
   const [punchOut, setPunchOut] = React.useState("");
@@ -351,13 +380,19 @@ export function UpdateAttendanceDrawer({
   const [errors, setErrors] = React.useState<{ punchIn?: string; punchOut?: string; reason?: string }>({});
 
   React.useEffect(() => {
-    if (!open) {
+    if (open) {
+      // ✅ A2 — prefill from the session being edited (no-op in create mode).
+      setPunchIn(isoToPickerValue(initialPunchIn ?? ""));
+      setPunchOut(isoToPickerValue(initialPunchOut ?? ""));
+      setReason(initialReason ?? "");
+      setErrors({});
+    } else {
       setPunchIn("");
       setPunchOut("");
       setReason("");
       setErrors({});
     }
-  }, [open]);
+  }, [open, initialPunchIn, initialPunchOut, initialReason]);
 
   const remaining = ATTENDANCE_REASON_MAX - reason.length;
 
@@ -379,8 +414,23 @@ export function UpdateAttendanceDrawer({
     }
     setErrors({});
     setSubmitting(true);
-    const draft: AttendanceDraft = { riderId, riderName, punchInTime: punchIn, punchOutTime: punchOut, reason };
+    // ✅ A1 — convert the picker's display strings to ISO for the API
+    // (mark-present now accepts punch_in_time / punch_out_time).
+    const pinDate = parseDateTime(punchIn);
+    const poutDate = punchOut ? parseDateTime(punchOut) : null;
+    const draft: AttendanceDraft = {
+      riderId,
+      riderName,
+      storeId,
+      punchInTime:  pinDate ? pinDate.toISOString() : "",
+      punchOutTime: poutDate ? poutDate.toISOString() : "",
+      reason,
+    };
     try {
+      // APPEND-ONLY flow: every save records a NEW attendance entry (mark-present)
+      // — we never edit an existing session in place. The drawer prefills from
+      // today's latest entry for convenience, but each submit creates a new row,
+      // so the table keeps the full punch-in/punch-out history for the day.
       await submitAttendance(draft);
       onUpdated?.(draft);
       toast.success(`Attendance updated for ${riderName}`);

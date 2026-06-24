@@ -20,11 +20,12 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertCircle, ArrowRight, CheckCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { OrderActions } from "./order-actions";
+import { ReturnOtp } from "./return-otp";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fetchOrderById } from "@/lib/services";
@@ -45,6 +46,13 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
   // Order record (backend-driven) — see types/dashboard.ts.
   const totalQty = order.items.reduce((sum, item) => sum + item.qty, 0);
 
+  // §5.2 header title: "DN <delivery note>". The ERP delivery_note already starts
+  // with "DN-" (e.g. "DN-MS-BIG2-6-449869"), so don't prepend another "DN" — that
+  // produced the doubled "DN DN-…". Fall back to "DN #<last4>" when no DN exists.
+  const dnTitle = order.deliveryNote
+    ? (/^dn[-\s]/i.test(order.deliveryNote) ? order.deliveryNote : `DN ${order.deliveryNote}`)
+    : `DN #${(order.shipmentId ?? order.id).slice(-4).toUpperCase()}`;
+
   return (
     <>
       {/* §5.2 TopBar (detail variant) — back → /dashboard, title = order id,
@@ -52,7 +60,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
       <TopBar
         variant="detail"
         backHref="/dashboard" // §5.2 back-arrow → Express Hub (layout contract)
-        title={`DN ${order.deliveryNote ?? `#${(order.shipmentId ?? order.id).slice(-4).toUpperCase()}`}`} // §5.2 "DN #12456" — real ERP DN when present
+        title={dnTitle} // §5.2 "DN <note>" — real ERP DN (no doubled "DN"), else "DN #<last4>"
         badges={
           <>
             {/* §5.2: monitoring badge (At Risk amber) + status badge (Out for
@@ -91,13 +99,16 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                 {
                   label: "Location:",
                   value: order.fullAddress || "—",
-                  // §5.2: Location is a clickable link → Google Maps (new tab),
-                  // searching the full delivery address. Only linked when an
-                  // address is present (no API geo-coords on this payload) — an
-                  // empty address would otherwise open a blank "?query=" map.
-                  href: order.fullAddress
-                    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.fullAddress)}`
-                    : undefined,
+                  // §5.2 + O1: Location links to Google Maps (new tab). When the
+                  // backend provides delivery coords, link by lat,lng for a precise
+                  // pin; otherwise fall back to an address search. Only linked when
+                  // we have either signal.
+                  href:
+                    order.deliveryLat != null && order.deliveryLng != null
+                      ? `https://www.google.com/maps/search/?api=1&query=${order.deliveryLat},${order.deliveryLng}`
+                      : order.fullAddress
+                        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.fullAddress)}`
+                        : undefined,
                 },
               ].map(({ label, value, href }) => (
                 <div key={label} className="min-w-0 shrink-0" style={{ width: "289.22px" }}>
@@ -138,32 +149,13 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                   <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">Number:</span>
                   <span className="text-[12px] font-bold leading-[16px] tracking-[0%] text-black">{order.rider.phone}</span>
                 </div>
-                {/* Generate OTP */}
+                {/* O2 — Generate OTP (return shipments only; a forward-delivery
+                    OTP goes to the customer and must not be shown to an admin). */}
                 <div className="flex shrink-0 flex-col gap-1" style={{ width: "226.89px" }}>
-                  <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">Generate OTP:</span>
-                  <div className="flex items-end gap-3">
-                    {/* 4 OTP digit boxes: 21×28px, bottom border only. Digits come
-                        from order.deliveryOtp (backend-driven; null = not yet generated). */}
-                    <div className="flex gap-3">
-                      {[0, 1, 2, 3].map((i) => (
-                        <input
-                          key={i}
-                          type="text"
-                          maxLength={1}
-                          readOnly
-                          defaultValue={order.deliveryOtp?.[i] ?? ""}
-                          className="h-[28px] w-[21px] border-0 border-b border-grey-200 bg-transparent p-2 text-center text-[12px] font-bold text-black focus:outline-none"
-                        />
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      className="inline-flex h-6 w-[120px] shrink-0 items-center justify-center gap-1.5 rounded-[6px] border-[1.5px] border-brand-500 bg-brand-500 px-2 py-[6px] text-[12px] font-semibold leading-[100%] text-white hover:bg-brand-400"
-                    >
-                      <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      Generate
-                    </button>
-                  </div>
+                  <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
+                    {order.isReturn ? "Return OTP:" : "Generate OTP:"}
+                  </span>
+                  <ReturnOtp orderId={order.shipmentId ?? order.id} isReturn={!!order.isReturn} />
                 </div>
               </div>
             ) : (
@@ -338,6 +330,9 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
  * "Expected Delivery" future step (§5.2). Ordered list for a11y.
  */
 function OrderTimeline({ order }: { order: Order }) {
+  // For a returned (RTO) order the final milestone is "Order Returned", not a
+  // future "Expected Delivery" — the order was never delivered.
+  const isReturned = order.status === "RTO" || order.status === "RTO Complete";
   return (
     <ol className="relative" role="list">
       {order.timeline.map((evt, i) => {
@@ -357,8 +352,9 @@ function OrderTimeline({ order }: { order: Order }) {
         );
       })}
 
-      {/* Trailing future step (§5.2 "Expected Delivery [hollow]"). Uses the
-          order's eta display string. Hollow dot = not yet reached. */}
+      {/* Trailing step (§5.2). Forward orders show the future "Expected Delivery"
+          (hollow dot + ETA). A returned (RTO) order instead shows "Order Returned"
+          as the final outcome — no future delivery / ETA. */}
       <li className="flex gap-3">
         <span
           className="mt-1 h-3 w-3 shrink-0 rounded-full border-2 border-grey-200 bg-background"
@@ -366,9 +362,9 @@ function OrderTimeline({ order }: { order: Order }) {
         />
         <div className="min-w-0 -mt-0.5">
           <p className="text-sm font-medium text-text-secondary">
-            Expected Delivery
+            {isReturned ? "Order Returned" : "Expected Delivery"}
           </p>
-          <p className="text-xs text-text-grey">{order.eta}</p>
+          {!isReturned && <p className="text-xs text-text-grey">{order.eta}</p>}
         </div>
       </li>
     </ol>

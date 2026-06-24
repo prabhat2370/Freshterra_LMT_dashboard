@@ -154,7 +154,6 @@ export default function DashboardPage() {
   // Payment filter is amount-based and CLIENT-SIDE: the shipments API exposes no
   // amount param (verified vs the live OpenAPI), so we filter the loaded rows by
   // minimum ₹ value. Kept out of `filters` so typing doesn't refetch the server.
-  const [amountMin, setAmountMin] = useState("");
 
   const toggleKpi = (key: string) =>
     setSelectedKpi(prev => (prev === key ? null : key));
@@ -217,14 +216,9 @@ export default function DashboardPage() {
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const orders      = ordersData?.orders     ?? [];
-  // Client-side payment-amount SEARCH: show orders whose payment amount contains
-  // the typed digits (same "contains" behaviour as the other Search filters).
-  // NOTE: applies to the orders currently loaded (the active page) — the API has
-  // no amount param to push this server-side.
-  const amountQuery = amountMin.replace(/[^\d.]/g, "");
-  const visibleOrders = amountQuery !== ""
-    ? orders.filter(o => String(o.payment.amount).includes(amountQuery))
-    : orders;
+  // ✅ D5 — Payment is now filtered server-side by payment_mode (COD/Prepaid), so
+  // no client-side narrowing is needed; rows arrive already filtered.
+  const visibleOrders = orders;
   const tabCounts   = ordersData?.tabCounts;
   const riders      = ridersData?.riders     ?? [];
   const riderCounts = ridersData?.tabCounts;
@@ -400,7 +394,18 @@ export default function DashboardPage() {
       </select>
       <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
     </div>,
-    <FilterInput key="paymentAmount" value={amountMin} onChange={setAmountMin} placeholder="Search Amount" icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
+    <div key="paymentMode" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
+      <select
+        value={filters.paymentSearch}
+        onChange={(e) => setFilter("paymentSearch", e.target.value)}
+        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.paymentSearch ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
+      >
+        <option value="">Select Payment</option>
+        <option value="COD">COD</option>
+        <option value="Prepaid">Prepaid</option>
+      </select>
+      <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
+    </div>,
     <div key="timelineStatus" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
       <select
         value={filters.timelineStatus}

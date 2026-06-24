@@ -29,7 +29,7 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 
 import { StatCard } from "@/components/dashboard/stat-card";
-import { StatusBadge, type BadgeStatus } from "@/components/dashboard/status-badge";
+import { StatusBadge } from "@/components/dashboard/status-badge";
 import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,11 +44,16 @@ import { FilterTextInput, FilterSelect, FilterDateInput } from "@/app/(dashboard
 import { RosterPagination } from "@/app/(dashboard)/riders/roster-pagination";
 import { UpdateAttendanceDrawer } from "@/app/(dashboard)/riders/update-attendance-drawer";
 import type { RiderDetail, RiderCurrentOrder, RiderAttendanceRecord } from "@/types/dashboard";
-import { cn } from "@/lib/utils";
+import { cn, downloadBlob } from "@/lib/utils";
 import { loadSession } from "@/lib/auth/session";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { fetchStoreList, assignRiderToStore } from "@/lib/services";
+import {
+  fetchStoreList,
+  assignRiderToStore,
+  exportRiderShipmentsCsv,
+  exportRiderAttendanceCsv,
+} from "@/lib/services";
 import type { RawStoreListItem } from "@/lib/api/adapters";
 
 // Order lifecycle states that block a same-day store change (PRD §5.5): a rider
@@ -68,6 +73,16 @@ const MANAGEMENT_TABS: { id: ManagementTab; label: string }[] = [
 export function PortView({ rider }: { rider: RiderDetail }) {
   const [tab, setTab] = React.useState<ManagementTab>("orders");
   const [attendanceOpen, setAttendanceOpen] = React.useState(false);
+  // Today's latest entry — used only to PREFILL the drawer (so the admin can add a
+  // punch-out to the current punch-in without retyping). Each save APPENDS a new
+  // attendance entry (append-only history); we never edit in place.
+  const [editRecord, setEditRecord] = React.useState<RiderAttendanceRecord | null>(null);
+  const openMarkAttendance = () => {
+    const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const todaySession = rider.attendanceHistory.find((r) => r.dateDay === todayKey) ?? null;
+    setEditRecord(todaySession); // newest-first → most recent entry for today
+    setAttendanceOpen(true);
+  };
   const [canMarkAttendance, setCanMarkAttendance] = React.useState(false);
 
   React.useEffect(() => {
@@ -91,6 +106,25 @@ export function PortView({ rider }: { rider: RiderDetail }) {
   React.useEffect(() => {
     fetchStoreList().then(setStores).catch(() => setStores([]));
   }, []);
+  // ✅ RP5/RP6 — Management "Download" exports the ACTIVE tab as CSV (Orders →
+  // shipments report, Attendance → attendance report).
+  const [downloading, setDownloading] = React.useState(false);
+  const handleDownloadReport = async () => {
+    setDownloading(true);
+    try {
+      const riderId = rider.uuid ?? rider.id;
+      if (tab === "orders") {
+        downloadBlob(await exportRiderShipmentsCsv(riderId), `rider-${rider.id}-orders.csv`);
+      } else {
+        downloadBlob(await exportRiderAttendanceCsv(riderId), `rider-${rider.id}-attendance.csv`);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't download the report.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const hasActiveOrder = rider.currentOrders.some((o) => ACTIVE_ORDER_STATUSES.has(o.status));
   // Active stores the rider can switch TO (current home store excluded — PRD).
   // Match on the home store CODE (homeStore is now the display NAME).
@@ -351,12 +385,14 @@ export function PortView({ rider }: { rider: RiderDetail }) {
           <Card className="flex flex-col rounded-[length:var(--radius-panel)] p-4 shadow-none">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-bold leading-4 text-black">Management</h2>
-              {/* §5.5 Download icon btn. gap: export action not designed/wired. */}
+              {/* ✅ RP5/RP6 — exports the active tab (Orders / Attendance) as CSV. */}
               <Button
                 type="button"
                 variant="default"
                 size="icon"
-                aria-label="Download"
+                aria-label={tab === "orders" ? "Download order report" : "Download attendance report"}
+                disabled={downloading}
+                onClick={handleDownloadReport}
                 className="h-8 w-8 bg-brand-400 hover:bg-brand-400/90"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
@@ -501,7 +537,7 @@ export function PortView({ rider }: { rider: RiderDetail }) {
                   type="button"
                   variant="outline"
                   className="h-10 w-full rounded-md border-[1.5px] border-[#18532F] text-[14px] font-bold leading-[16px] tracking-[0%] text-[#18532F] hover:bg-[#18532F]/5"
-                  onClick={() => setAttendanceOpen(true)}
+                  onClick={openMarkAttendance}
                 >
                   Mark Attendance
                 </Button>
@@ -560,13 +596,19 @@ export function PortView({ rider }: { rider: RiderDetail }) {
           hosted here per §5.5. Triggered by the Actions-card button. */}
       <UpdateAttendanceDrawer
         open={attendanceOpen}
-        onOpenChange={setAttendanceOpen}
+        onOpenChange={(o) => { setAttendanceOpen(o); if (!o) setEditRecord(null); }}
         // mark-present keys on the backend uuid, not the display code.
         riderId={rider.uuid ?? rider.id}
         riderName={rider.name}
-        // Re-pull the profile so Today's Attendance reflects the new check-in.
-        // (Round-trip pending stage verification — mark-present is geofence, which
-        // the contract treats as distinct from the attendance session.)
+        // mark-present requires store_id — use the rider's store (the dispatcher's
+        // session store is empty for cross-store ops-admin).
+        storeId={rider.homeStoreId}
+        // Prefill from today's latest entry (so the punch-out can be added to the
+        // current punch-in); submit APPENDS a new entry rather than editing.
+        initialPunchIn={editRecord?.checkInIso}
+        initialPunchOut={editRecord?.checkOutIso}
+        initialReason={editRecord && editRecord.reason !== "—" ? editRecord.reason : ""}
+        // Re-pull the profile so Today's Attendance + history reflect the change.
         onUpdated={() => router.refresh()}
       />
     </main>

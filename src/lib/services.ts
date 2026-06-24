@@ -18,6 +18,7 @@ import { ENDPOINTS } from "@/lib/api/endpoints";
 import {
   adaptShipment,
   adaptShipmentsPage,
+  adaptShipmentsSummary,
   adaptRidersPage,
   adaptAvailableRider,
   adaptShipmentLogs,
@@ -48,6 +49,7 @@ import {
   SETTINGS_CONFIG_KEYS,
   type RawShipment,
   type RawShipmentsPage,
+  type RawShipmentsSummary,
   type RawRider,
   type RawRidersPage,
   type RawAvailableRider,
@@ -191,25 +193,34 @@ function orderQueryParams(filters: OrderFilters): Record<string, unknown> {
     // The "Select Status" dropdown offers DISPLAY labels; the API expects the
     // raw UPPERCASE state enum. Map it; unmapped labels pass through (match none).
     state:            filters.status ? (ORDER_STATUS_TO_API[filters.status] ?? filters.status) : undefined,
-    // Payment is filtered by AMOUNT on the client (the shipments endpoint has no
-    // amount/payment param — verified vs the live OpenAPI), so nothing is sent here.
+    // ✅ D5 — Class / Payment / Timeline now have server-side params.
+    // UI labels ("Frozen"/"Prepaid"/"At Risk") → raw enums the API expects.
+    dispatch_class:   filters.orderClass ? filters.orderClass.toUpperCase() : undefined,
+    payment_mode:     filters.paymentSearch ? filters.paymentSearch.toUpperCase() : undefined,
+    sla_status:       ORDER_SLA_TO_API[filters.timelineStatus] ?? undefined,
     date_from:        day,
     date_to:          day,
   };
 }
 
+// ✅ D5 — Timeline ("Timelines" column) display labels → sla_status API enum.
+// Only in-flight shipments are sla_status-filterable server-side (per contract).
+const ORDER_SLA_TO_API: Record<string, string> = {
+  "On Track": "ON_TIME",
+  "On Time":  "ON_TIME",
+  "At Risk":  "BREACHED",   // no distinct AT_RISK filter server-side; group with breached
+  "Delayed":  "BREACHED",
+  "Breach":   "BREACHED",
+};
+
 /** Orders panel — GET /admin-dispatch/shipments. */
 export async function fetchOrders(filters: OrderFilters): Promise<OrdersResponse> {
   const baseParams = orderQueryParams(filters);
-  // API returns only the active tab's total (no cross-tab summary endpoint yet).
-  // Fetch all 5 tab counts in parallel with the main page call so the strip
-  // shows real numbers from the first render, not zeros until each tab is clicked.
-  const countTab = (tab: string) =>
-    apiRequest<RawShipmentsPage>(
-      `${ENDPOINTS.shipments}${buildQuery({ ...baseParams, tab, page: 1, page_size: 1 })}`,
-    ).then(r => r.total ?? 0).catch(() => 0);
+  // ✅ D4 — one /shipments/summary call replaces the five per-tab count requests.
+  // Scope the summary to the same store as the page (omit unsupported row filters).
+  const storeId = (await sessionStoreIds()).find((s) => s !== "*");
 
-  const [raw, packingCount, toAssignCount, inProgressCount, doneCount, allCount] = await Promise.all([
+  const [raw, summary] = await Promise.all([
     apiRequest<RawShipmentsPage>(
       `${ENDPOINTS.shipments}${buildQuery({
         ...baseParams,
@@ -217,23 +228,15 @@ export async function fetchOrders(filters: OrderFilters): Promise<OrdersResponse
         page_size: filters.pageSize,
       })}`,
     ),
-    countTab("packing"),
-    countTab("to-assign"),
-    countTab("in-progress"),
-    countTab("done"),
-    countTab("all"),
+    apiRequest<RawShipmentsSummary>(
+      `${ENDPOINTS.shipmentsSummary}${buildQuery({ store_id: storeId })}`,
+    ).catch(() => null),
   ]);
 
   const result = adaptShipmentsPage(raw);
   return {
     ...result,
-    tabCounts: {
-      packing:    packingCount,
-      toAssign:   toAssignCount,
-      inProgress: inProgressCount,
-      done:       doneCount,
-      all:        allCount,
-    },
+    tabCounts: summary ? adaptShipmentsSummary(summary) : result.tabCounts,
   };
 }
 
@@ -282,6 +285,22 @@ async function requireStoreId(): Promise<string> {
     throw new ApiError("NO_STORE_CONTEXT", 0, "No store in your session.");
   }
   return storeId;
+}
+
+/** Store to use for store-scoped Settings reads/writes. Prefers the session store;
+ *  for an all-stores admin (`storeIds:["*"]`, no concrete store) it falls back to
+ *  the FIRST store — a STOPGAP (see backend-gaps #8). Forward-compatible: once a
+ *  real store context exists (session store, or a shared board-selected store),
+ *  `sessionStoreId()` returns it and the fallback is never hit — no change here. */
+async function resolveStoreId(): Promise<string> {
+  const sessionStore = await sessionStoreId();
+  if (sessionStore) return sessionStore;
+  const stores = await fetchStoreList();
+  const fallback = stores.find((s) => s.active)?.store_id ?? stores[0]?.store_id;
+  if (!fallback) {
+    throw new ApiError("NO_STORE_CONTEXT", 0, "No store available to save settings.");
+  }
+  return fallback;
 }
 
 /** Riders panel — GET /stores/:storeId/presence (primary sections) with
@@ -470,6 +489,37 @@ export async function fetchOrderById(id: string): Promise<Order | null> {
     }
     throw e;
   }
+}
+
+/** ✅ O3 — Invoice (ERPNext): GET /admin-lm/shipments/:id/invoice.
+ *  Returns the signed URL + status. `invoiceUrl` is null for any non-READY
+ *  status (NOT_FOUND | NO_DELIVERY_NOTE | UNCONFIGURED | UNAVAILABLE) — callers
+ *  render a disabled state instead of opening a null URL. `id` is the SHIPMENT id. */
+export interface OrderInvoice {
+  invoiceUrl: string | null;
+  status: string;
+  number: string | null;
+}
+export async function fetchOrderInvoice(id: string): Promise<OrderInvoice> {
+  const raw = await apiRequest<{ invoice_url?: string | null; status?: string; number?: string | null }>(
+    ENDPOINTS.shipmentInvoice(id),
+  );
+  return {
+    invoiceUrl: raw.invoice_url ?? null,
+    status:     raw.status ?? "UNAVAILABLE",
+    number:     raw.number ?? null,
+  };
+}
+
+/** ✅ O2 — Generate the RETURN OTP: POST /admin-lm/shipments/:id/return-otp/generate.
+ *  Return shipments only (the FE gates this on Order.isReturn). Requires
+ *  lm_store_manager+. Returns the freshly generated 6-digit OTP. */
+export async function generateReturnOtp(id: string): Promise<string> {
+  const raw = await apiRequest<{ otp?: string }>(ENDPOINTS.shipmentReturnOtp(id), {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+  return raw.otp ?? "";
 }
 
 /** Order Timeline / Detail Log — GET /shipments/:id/logs.
@@ -744,6 +794,13 @@ export async function fetchRiderRoster(filters: RiderRosterFilters): Promise<Ros
   };
   const lastDay = toApiDate(filters.lastDate); // YYYY-MM-DD (matches RiderRow.lastPresentDay) or ""
 
+  // ⚠️ R2 STILL BROKEN ON BACKEND (verified live 2026-06-22): the `status` param
+  // is IGNORED — filtering by the Active enums vs the Not-Present enums returns
+  // the identical mixed-status set. The backend doc claims it's resolved, but the
+  // multi-status filter does not actually filter, so Current Status (and the
+  // Last-Present date, whose only API param is the unrelated attendance-based
+  // present_on) stay CLIENT-side: fetch one bounded store-scoped page, filter on
+  // the mapped column, then paginate. Re-enable server-side once the API filters.
   if (filters.status || lastDay) {
     const raw = await apiRequest<RawRidersPage>(
       `${ENDPOINTS.riders}${buildQuery({ ...baseQuery, page: 1, pageSize: ROSTER_BUCKET_FETCH_SIZE })}`,
@@ -777,8 +834,23 @@ export async function exportRidersCsv(filters: RiderRosterFilters): Promise<Blob
     store_id:   filters.warehouse,
     kyc_status: KYC_FILTER_TO_API[filters.onboarding] ?? "",
     q:          rosterSearchTerm(filters),
+    // ⚠️ R2: the status filter is ignored by the backend (see fetchRiderRoster),
+    // and Current Status / Last Present date are client-side filters the
+    // server-side CSV can't express. Store / KYC / name-phone all apply.
     format:     "csv",
   })}`);
+}
+
+/** ✅ RP6 — Rider order report CSV: GET /riders/:id/shipments?format=csv.
+ *  `id` is the rider UUID. Server streams text/csv (X-Export-Truncated if capped). */
+export async function exportRiderShipmentsCsv(riderId: string, from?: string, to?: string): Promise<Blob> {
+  return fetchBlob(`${ENDPOINTS.riderShipments(riderId)}${buildQuery({ format: "csv", from, to })}`);
+}
+
+/** ✅ RP5 — Rider attendance report CSV: GET /riders/:id/attendance?format=csv&from&to.
+ *  `id` is the rider UUID. */
+export async function exportRiderAttendanceCsv(riderId: string, from?: string, to?: string): Promise<Blob> {
+  return fetchBlob(`${ENDPOINTS.riderAttendance(riderId)}${buildQuery({ format: "csv", from, to })}`);
 }
 
 /** Rider profile — GET /riders/:id/support-context. ✅ identity fields verified.
@@ -796,13 +868,22 @@ export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> 
     const ctx = await apiRequest<RawSupportContext>(ENDPOINTS.riderSupportContext(id));
     detail = adaptSupportContext(ctx);
   } catch (e) {
-    if (!(e instanceof ApiError && e.status === 500)) throw e;
-    const listRaw = await apiRequest<RawRidersPage>(ENDPOINTS.riders);
-    const match = (listRaw.items ?? []).find(
-      (r: RawRider) => r.id === id || r.rider_code === id,
-    );
-    if (!match) return null;
-    detail = adaptRiderAsDetail(match);
+    // Fall back to the roster row when support-context fails for a transient
+    // reason — a 5xx OR a network/timeout blip (status 0). Anything else (e.g.
+    // a real 404/403) propagates. Keeps the profile renderable during staging
+    // hiccups instead of erroring the whole page.
+    const transient = e instanceof ApiError && (e.status >= 500 || e.status === 0);
+    if (!transient) throw e;
+    try {
+      const listRaw = await apiRequest<RawRidersPage>(ENDPOINTS.riders);
+      const match = (listRaw.items ?? []).find(
+        (r: RawRider) => r.id === id || r.rider_code === id,
+      );
+      if (!match) return null;
+      detail = adaptRiderAsDetail(match);
+    } catch {
+      return null; // roster lookup also blipped — render notFound rather than crash
+    }
   }
 
   // Attendance (separate call) — overlay history + today's card. Supplementary,
@@ -849,23 +930,45 @@ export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> 
  * One direct call (replaces the old 2-step QR-issue → override dance). Requires
  * lm_store_manager | lm_ops_admin (a dispatcher gets 403 → INSUFFICIENT_SCOPE).
  *
- * ⚠️ TWO documented gaps (FE API Contract §8):
- *   1. mark-present has NO punch-in/out fields → draft.punchInTime/punchOutTime
- *      are DROPPED. The drawer's time inputs still have no API home.
- *   2. mark-present is the GEOFENCE check-in, which the contract calls DISTINCT
- *      from the "attendance session" that Today's Attendance reads — so a refresh
- *      may not surface this as a check-in. Needs stage verification (the round-
- *      trip backend ask).
+ * ✅ A1 (resolved) — mark-present now accepts punch_in_time (ISO) + punch_out_time
+ * (ISO, optional) and records a MANUAL attendance session (is_manual_mark:true)
+ * visible in the attendance list, in addition to the presence mark.
  *
  * draft.riderId must be the backend UUID — callers pass rider.uuid.
+ * draft.punchInTime / punchOutTime are ISO strings (the drawer converts them).
  */
 export async function submitAttendance(draft: AttendanceDraft): Promise<{ ok: true }> {
-  const storeId = (await sessionStoreId()) ?? undefined;
+  // mark-present requires store_id. Prefer the RIDER's store (passed by the
+  // profile) — the session store is empty for cross-store ops-admin. Fall back to
+  // the session store for store-scoped roles that don't pass one.
+  const storeId = draft.storeId || (await sessionStoreId()) || undefined;
   await apiRequest<unknown>(ENDPOINTS.riderMarkPresent(draft.riderId), {
     method: "POST",
     body: JSON.stringify({
       store_id: storeId,
       reason: draft.reason || "Marked present by dispatcher.",
+      // ✅ A1 — send the punch times (omit when not provided).
+      punch_in_time:  draft.punchInTime || undefined,
+      punch_out_time: draft.punchOutTime || undefined,
+    }),
+  });
+  return { ok: true };
+}
+
+/** ✅ A2 — Correct an existing attendance session: PUT /riders/:id/attendance/:sessionId.
+ *  Re-callable (idempotent). Requires lm_store_manager+. punchIn ISO required;
+ *  punchOut ISO optional (must be after punchIn); reason required. */
+export async function updateAttendanceSession(
+  riderId: string,
+  sessionId: string,
+  body: { punchIn: string; punchOut?: string; reason: string },
+): Promise<{ ok: true }> {
+  await apiRequest<unknown>(ENDPOINTS.riderAttendanceSession(riderId, sessionId), {
+    method: "PUT",
+    body: JSON.stringify({
+      punch_in:  body.punchIn,
+      punch_out: body.punchOut || undefined,
+      reason:    body.reason,
     }),
   });
   return { ok: true };
@@ -1031,7 +1134,10 @@ export async function confirmQrSession(qrToken: string): Promise<{ ok: true }> {
  */
 export async function fetchDispatchSettings(): Promise<DispatchSettings> {
   let settings: DispatchSettings = { ...DEFAULT_DISPATCH_SETTINGS };
-  const storeId = await sessionStoreId();
+  // STOPGAP (backend-gaps #8): default to the first store for an all-stores admin
+  // so the form reads the SAME store Save writes to. Replaced automatically once a
+  // real store context exists (sessionStoreId wins).
+  const storeId = await resolveStoreId().catch(() => null);
 
   // dispatchEnabled + breachThresholdPct come from presence.capacity, which is
   // dispatcher-readable (§5.3). Best-effort overlay; failure keeps the baseline.
@@ -1075,7 +1181,7 @@ export async function fetchDispatchSettings(): Promise<DispatchSettings> {
  * as an error toast by the Settings view.
  */
 export async function saveDispatchSettings(settings: DispatchSettings): Promise<{ ok: true }> {
-  const storeId = await requireStoreId();
+  const storeId = await resolveStoreId();
 
   const patchConfig = (key: string, value: unknown) =>
     apiRequest<unknown>(ENDPOINTS.configKey(key), {
@@ -1083,18 +1189,22 @@ export async function saveDispatchSettings(settings: DispatchSettings): Promise<
       body: JSON.stringify({ store_id: storeId, config_value: value }),
     });
 
+  // The writes that actually persist: capacity-table (breach — S7, round-trips),
+  // otp.value_based + geofence (accept 200). Their failures (e.g. role 403) MUST
+  // surface, so they stay in the required batch.
+  //
+  // ⚠️ Only push breach_threshold_pct to the capacity-table when Dispatch is
+  // ENABLED. The capacity-table has no enable flag (unlike the config keys), so
+  // writing it while the section is off — where validation is skipped and the
+  // value may be 0 — would silently set the live dispatch engine's breach
+  // threshold to 0. When disabled, dispatch.settings already records enabled:false.
   await Promise.all([
-    apiRequest<unknown>(ENDPOINTS.capacityTableStore(storeId), {
-      method: "PATCH",
-      body: JSON.stringify({ breach_threshold_pct: settings.breachThresholdPct }),
-    }),
-    // dispatch.settings carries all 4 dispatch knobs (strict schema needs them all).
-    patchConfig(SETTINGS_CONFIG_KEYS.dispatch, {
-      enabled:                     settings.dispatchEnabled,
-      breach_threshold_pct:        settings.breachThresholdPct,
-      second_breach_threshold_pct: settings.secondBreachThresholdPct,
-      auto_assignment_timeout:     settings.autoAssignTimeoutPct, // UI "%" — unit unconfirmed
-    }),
+    ...(settings.dispatchEnabled
+      ? [apiRequest<unknown>(ENDPOINTS.capacityTableStore(storeId), {
+          method: "PATCH",
+          body: JSON.stringify({ breach_threshold_pct: settings.breachThresholdPct }),
+        })]
+      : []),
     patchConfig(SETTINGS_CONFIG_KEYS.otp, {
       enabled:      settings.otpEnabled,
       threshold_inr: settings.valueBasedOtpAmount,
@@ -1103,6 +1213,17 @@ export async function saveDispatchSettings(settings: DispatchSettings): Promise<
       enabled:       settings.geofenceEnabled,
       radius_meters: settings.geofenceRadiusMeters,
     }),
+    // ⚠️ dispatch.settings currently 500s on stage (verified 2026-06-22) and is a
+    // redundant display-only copy per the backend (breach persists via
+    // capacity-table; second-breach + timeout have no working sink yet). Sent
+    // BEST-EFFORT so a server bug here doesn't fail the whole Save — it will start
+    // persisting automatically once the backend fixes the endpoint.
+    patchConfig(SETTINGS_CONFIG_KEYS.dispatch, {
+      enabled:                     settings.dispatchEnabled,
+      breach_threshold_pct:        settings.breachThresholdPct,
+      second_breach_threshold_pct: settings.secondBreachThresholdPct,
+      auto_assignment_timeout:     settings.autoAssignTimeoutPct, // seconds
+    }).catch(() => { /* known-broken on stage; non-blocking */ }),
   ]);
   return { ok: true };
 }

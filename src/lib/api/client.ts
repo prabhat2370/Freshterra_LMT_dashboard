@@ -172,11 +172,18 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   return unwrap<T>(res);
 }
 
-/** Build a `?a=1&b=2` query string, skipping empty/undefined/null values. */
+/** Build a `?a=1&b=2` query string, skipping empty/undefined/null values.
+ *  Array values become REPEATED params (`?k=a&k=b`) — the form the riders
+ *  endpoint accepts for multi-value filters like status (CSV is not parsed). */
 export function buildQuery(params: Record<string, unknown>): string {
   const sp = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== "") {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const v of value) {
+        if (v !== undefined && v !== null && v !== "") sp.append(key, String(v));
+      }
+    } else {
       sp.set(key, String(value));
     }
   }

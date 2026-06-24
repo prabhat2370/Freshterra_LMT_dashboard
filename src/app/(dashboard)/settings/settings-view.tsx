@@ -187,7 +187,9 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
       if (!inPct(settings.secondBreachThresholdPct)) e.second = "Must be between 1 and 99.";
       else if (inPct(settings.breachThresholdPct) && settings.secondBreachThresholdPct <= settings.breachThresholdPct)
         e.second = "Second Breach must be greater than Breach.";
-      if (!inPct(settings.autoAssignTimeoutPct)) e.auto = "Must be between 1 and 99.";
+      // Auto-Assignment Timeout is in SECONDS (not a %) — positive, up to 1 hour.
+      if (!(Number.isFinite(settings.autoAssignTimeoutPct) && settings.autoAssignTimeoutPct >= 1 && settings.autoAssignTimeoutPct <= 3600))
+        e.auto = "Must be between 1 and 3600 seconds.";
     }
     if (settings.otpEnabled && !(settings.valueBasedOtpAmount > 0))
       e.otp = "Enter an amount greater than 0.";
@@ -259,6 +261,19 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
     }
   };
 
+  // Cancel — clear every numeric field (toggles stay on so the inputs remain
+  // visible and editable). Save re-disables until something is entered again.
+  const handleCancel = () => {
+    setSettings((prev) => ({
+      ...prev,
+      breachThresholdPct:       0,
+      secondBreachThresholdPct: 0,
+      autoAssignTimeoutPct:     0,
+      valueBasedOtpAmount:      0,
+      geofenceRadiusMeters:     0,
+    }));
+  };
+
   return (
     <>
       {/* §5.7 region 2: detail TopBar — title only, back only (no right controls). */}
@@ -272,6 +287,7 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
             horizontal divider rules between sections (design uses whitespace). */}
         <Card className="w-full rounded-[length:var(--radius-panel)] p-4 shadow-none">
           <div className="flex flex-col gap-8">
+
             {/* Section A — Dispatch Settings (§5.7).
                 VISUAL-QA: Breach Threshold % + Second Breach Threshold % sit
                 side-by-side; Auto-Assignment Timeout is on its own row below. */}
@@ -309,8 +325,8 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
                 {/* Auto-Assignment Timeout on its own row below (400px wide). */}
                 <NumericField
                   id="auto-assign-timeout"
-                  label="Auto-Assignment Timeout"
-                  suffix="%"
+                  label="Auto-Assignment Timeout (seconds)"
+                  suffix="sec"
                   value={settings.autoAssignTimeoutPct}
                   disabled={!canEdit || !settings.dispatchEnabled}
                   onChange={(v) => update("autoAssignTimeoutPct", v)}
@@ -375,7 +391,7 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
                 treatment of the SAME shape (default Button disabled:opacity-50).
                 PRD: Save is HIDDEN for read-only roles (dispatcher / view-only). */}
             {canEdit ? (
-              <div className="flex">
+              <div className="flex items-center gap-3">
                 {/* VISUAL-QA (ST-06 / ST-07): label Manrope Bold 14, color #fcfaf5;
                     button ~164×40 (h-10). */}
                 <Button
@@ -386,6 +402,16 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
                 >
                   <Save className="h-4 w-4" aria-hidden="true" />
                   {saving ? "Saving…" : "Save"}
+                </Button>
+                {/* Cancel — clears all field values. */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCancel}
+                  disabled={saving}
+                  className="h-10 w-40 border-[1.5px] border-brand-500 text-sm font-bold text-brand-500 hover:bg-brand-50"
+                >
+                  Cancel
                 </Button>
               </div>
             ) : (

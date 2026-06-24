@@ -21,7 +21,8 @@ export const ENDPOINTS = {
   storeList: "/api/v1/rider/stores",         // GET ?lat,lng,active — returns { items: [{ store_id, name, address_line, city, state, pincode, … }] }
 
   // ── Deliveries board (§4.2) ─────────────────────────────────────────────────
-  shipments:           "/api/v1/admin-dispatch/shipments",                                    // GET ?tab,store_id,page,page_size[,q,delivery_address,rider_id,state 🆕]
+  shipments:           "/api/v1/admin-dispatch/shipments",                                    // GET ?tab,store_id,page,page_size,q,delivery_address,rider_id,state,dispatch_class,payment_mode,sla_status,date_from,date_to
+  shipmentsSummary:    "/api/v1/admin-dispatch/shipments/summary",                            // GET ?store_id → per-tab counts (D4)
   autoAllocation:      (storeId: string) => `/api/v1/admin-dispatch/auto-allocation/${encodeURIComponent(storeId)}`, // PATCH { enabled }
   storePresence:       (storeId: string) => `/api/v1/admin-dispatch/stores/${encodeURIComponent(storeId)}/presence`,  // GET (riders panel + Load)
   storeSummary:        (storeId: string) => `/api/v1/admin-dispatch/stores/${encodeURIComponent(storeId)}/summary`,   // GET ?date (B1 KPI tiles)
@@ -42,6 +43,8 @@ export const ENDPOINTS = {
   shipmentTransition:   (id: string) => `/api/v1/admin-lm/shipments/${encodeURIComponent(id)}/transition`,                   // GET allowed / POST { to_state, reason? }
   shipmentDeliveryNote: (shipmentId: string) => `/api/v1/admin-dispatch/shipments/${encodeURIComponent(shipmentId)}/delivery-note`, // POST { note }
   maskedCalls:          (saleorOrderId: string) => `/api/v1/admin-lm/orders/${encodeURIComponent(saleorOrderId)}/masked-calls`, // GET
+  shipmentInvoice:      (id: string) => `/api/v1/admin-lm/shipments/${encodeURIComponent(id)}/invoice`,                       // GET → { invoice_url, status, number } (O3)
+  shipmentReturnOtp:    (id: string) => `/api/v1/admin-lm/shipments/${encodeURIComponent(id)}/return-otp/generate`,           // POST → { otp } (O2, return shipments only)
 
   // ── Riders management directory (§4.4) ──────────────────────────────────────
   riders:                 "/api/v1/admin-dispatch/riders",                                      // GET ?store_id,kyc_status,status,q,suspended,page,pageSize[,present_on 🆕]
@@ -55,7 +58,8 @@ export const ENDPOINTS = {
 
   // ── User details / rider profile (§4.5) ─────────────────────────────────────
   riderSupportContext: (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/support-context`,       // GET (profile + recent events)
-  riderAttendance:     (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/attendance`,            // GET ?from,to,page,page_size
+  riderAttendance:     (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/attendance`,            // GET ?from,to,page,page_size[,format=csv]
+  riderAttendanceSession: (id: string, sessionId: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/attendance/${encodeURIComponent(sessionId)}`, // PUT { punch_in, punch_out?, reason } (A2)
   riderShipments:      (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/shipments`,             // GET 🆕 not-on-stage (rider order history)
   riderStats:          (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/stats`,                 // GET ?window=30d (B3 perf tiles)
   riderEvents:         (id: string) => `/api/v1/admin-dispatch/riders/${encodeURIComponent(id)}/events`,                // GET ?type,from,to,page,page_size

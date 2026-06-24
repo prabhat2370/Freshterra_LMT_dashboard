@@ -227,6 +227,9 @@ export interface Order {
   deliverySlot:     string;   // delivery slot shown in the header meta ("16 Jul, 09:30–10:00 PM")
   deliveryAddress:  string;   // truncated, for table row
   fullAddress:      string;   // full, for detail panel
+  deliveryLat?:     number | null; // O1 — delivery geocode (null if not geocoded)
+  deliveryLng?:     number | null; // O1 — delivery geocode
+  isReturn?:        boolean;  // O2 — return shipment (gates the return-OTP control)
   eta:              string;   // original_promise_eta display string
   delayMinutes:     number;   // current delay vs promise (min); drives the monitoring banner copy
   orderValue:       number;   // ₹
@@ -383,8 +386,11 @@ export interface RiderCurrentOrder {
 
 /** A single row in the rider-detail Management "Attendance" sub-table (§5.5). */
 export interface RiderAttendanceRecord {
+  sessionId:    string;   // A2 — attendance session id (target of the update endpoint)
   date:         string;   // "16 July, 6 PM"
   dateDay:      string;   // IST day (YYYY-MM-DD) of `date`, "" if none — used by the date filter
+  checkInIso:   string;   // raw login_at ISO (prefills the edit drawer)
+  checkOutIso:  string;   // raw logout_at ISO, "" if open
   checkIn:      string;   // "9:02 AM" or "—"
   checkOut:     string;   // "6:05 PM" or "—"
   hoursWorked:  string;   // "9h 3m" (excluding break) or "—"
@@ -496,6 +502,7 @@ export interface SignInForm {
 export interface AttendanceDraft {
   riderId:      string;
   riderName:    string;
+  storeId?:     string;   // rider's store — mark-present requires store_id; the session store is empty for cross-store ops-admin
   punchInTime:  string;   // "" until selected
   punchOutTime: string;
   reason:       string;   // max 240 chars (UI enforces counter)
@@ -507,14 +514,9 @@ export const ATTENDANCE_REASON_MAX = 240;
 // OrderEvent above is the compact order-timeline shape; the Logs screen needs a
 // richer log entry (actor role, optional reason, badge status, timestamp).
 
-export type LogStatus =
-  | "Order Assigned"
-  | "At Risk"
-  | "Delivered"
-  | "Delivery Attempted"
-  | "Delayed";
-
-/** GET /api/orders/:id/logs  →  LogEntry[] (Logs vertical timeline) */
+/** GET /api/orders/:id/logs  →  LogEntry[] (Logs vertical timeline).
+ *  `status` uses the same OrderStatus lifecycle labels as the Order Timeline so
+ *  the two views never drift (e.g. a PICKED transition reads "Picked" in both). */
 export interface LogEntry {
   id:        string;
   orderId:   string;
@@ -522,5 +524,5 @@ export interface LogEntry {
   riderName: string;
   reason?:   string;
   timestamp: string;   // "June 10th, 2026 · 2:30 PM"
-  status:    LogStatus;
+  status:    OrderStatus;
 }

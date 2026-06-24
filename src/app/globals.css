@@ -208,6 +208,38 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Pointer cursor on every interactive element. Tailwind v4 Preflight no longer
+     sets `cursor: pointer` on <button>, so add it back app-wide: buttons, links,
+     tabs, dropdown/menu items, switches, selects, summary, and labels bound to a
+     control. Clickable CARDS/ROWS that are plain <div>s can't be targeted by CSS
+     (no onClick selector) — they carry an explicit `cursor-pointer` class. */
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  a[href],
+  label[for],
+  select,
+  summary {
+    cursor: pointer;
+  }
+
+  /* Disabled / aria-disabled controls must not look clickable. */
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled,
+  [aria-disabled="true"],
+  [data-disabled] {
+    cursor: not-allowed;
+  }
 }
 
 /* Radix Select hides the native scrollbar on its viewport via runtime-injected,
