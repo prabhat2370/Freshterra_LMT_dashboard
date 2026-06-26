@@ -49,7 +49,7 @@ export function ReturnOtp({ orderId, isReturn }: { orderId: string; isReturn: bo
             maxLength={1}
             readOnly
             value={d.trim()}
-            className="h-[28px] w-[21px] border-0 border-b border-grey-200 bg-transparent p-2 text-center text-[12px] font-bold text-black focus:outline-none"
+            className="h-[28px] w-[21px] border-0 border-b border-grey-200 bg-transparent p-0 text-center text-[12px] font-bold leading-[28px] text-black focus:outline-none"
           />
         ))}
       </div>

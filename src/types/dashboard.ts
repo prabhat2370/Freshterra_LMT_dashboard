@@ -237,6 +237,9 @@ export interface Order {
   deliveryOtp:      string | null; // 4-digit delivery OTP, or null if not yet generated
   dispatchClass:    DispatchClass;
   monitoringStatus: MonitoringStatus;
+  // Board only (gap #4): false when the backend sent no sla_status → the Timelines
+  // column renders "—" instead of implying "On Track". Undefined on the detail path.
+  monitoringKnown?: boolean;
   rider:            AssignedRider | null;
   payment:          { type: PaymentType; amount: number };
   status:           OrderStatus;

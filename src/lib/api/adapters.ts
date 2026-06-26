@@ -98,6 +98,7 @@ export interface RawShipment {
   delivery_address_pincode: string;
   payment_mode: "COD" | "PREPAID" | null;
   cod_amount_inr: number;
+  item_total_inr?: number | null;      // ✅ gap #9 — order/item total (the value to show for PREPAID)
   delivery_note?: string | null;       // ERP DN — NOT on stage list rows yet (backend gap #6); pre-wired
   erp_delivery_note?: string | null;   // tolerated alias for the same field
   dispatch_class?: string | null;      // ✅ D2 — FROZEN | CHILLED | AMBIENT (defaults AMBIENT)
@@ -280,10 +281,14 @@ export interface RawShipmentDetail {
   order?: RawShipmentDetailOrder | null;
   order_unavailable?: boolean;
   // SLA / monitoring fields — optional; present when the backend computes them.
-  monitoring_status?: string | null;     // "ON_TRACK" | "AT_RISK" | "BREACH" | "BREACHED"
+  monitoring_status?: string | null;     // "ON_TRACK" | "AT_RISK" | "DELAYED" (detail breach term) | null
   delay_seconds?: number | null;         // positive = behind schedule
   original_promise_eta?: string | null;  // ISO — original committed ETA
   updated_promise_eta?: string | null;   // ISO — recalculated ETA (if renegotiated)
+  // ✅ gap #1 — return-shipment identity (BE handoff 2026-06-25): gate the
+  // return-OTP control on is_return instead of a state heuristic.
+  is_return?: boolean | null;
+  shipment_type?: string | null;         // "FORWARD" | "RETURN"
 }
 
 // 📄 DOCUMENTED shape (Confluence §5.3, GET /riders/:id/shipments — 2026-06-10).
@@ -374,6 +379,7 @@ export interface RawAttendanceSession {
   logout_at: string | null;          // ISO UTC, null if still on shift
   duration_minutes: number | null;   // ✅ A5 — computed once punched out (incl. manual entries); null while open
   break_minutes?: number;            // ✅ A3 — breaks overlapping this session
+  inactive_minutes?: number;         // ✅ gap #7 — auto-inactive mins (elapsed − break − on-shipment)
   is_manual_mark?: boolean;          // ✅ A4 — manual vs device-login entry
   reason?: string | null;            // ✅ A4 — manual-entry reason
   device_fingerprint: string | null;
@@ -616,11 +622,14 @@ export function adaptShipment(raw: RawShipment): Order {
     orderTime:       fmtDateTime(raw.created_at),
     deliveryAddress: addr,
     fullAddress:     addr,
-    orderValue:      raw.cod_amount_inr ?? 0,
+    // ✅ gap #9 — order value is the item total (falls back to COD amount). The
+    // board's Payment column shows the amount due: item_total for PREPAID (paid),
+    // cod_amount for COD (collectible). cod_amount_inr is null on PREPAID rows.
+    orderValue:      raw.item_total_inr ?? raw.cod_amount_inr ?? 0,
     status:          mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed"),
     payment: {
       type:   raw.payment_mode === "PREPAID" ? "Prepaid" : "COD",
-      amount: raw.cod_amount_inr ?? 0,
+      amount: raw.payment_mode === "PREPAID" ? (raw.item_total_inr ?? 0) : (raw.cod_amount_inr ?? 0),
     },
     // ✅ D1 — list rows now carry rider_name + rider_phone. Fall back to the id
     // only if a row has a rider_id but (legacy) no name.
@@ -643,6 +652,8 @@ export function adaptShipment(raw: RawShipment): Order {
     deliveryOtp:      null,
     dispatchClass:    adaptDispatchClass(raw.dispatch_class),  // ✅ D2
     monitoringStatus: adaptSlaStatus(raw.sla_status),          // ✅ D3
+    // ✅ gap #4 — null/absent sla_status renders "—" (not "On Track") on the board.
+    monitoringKnown:  raw.sla_status != null && raw.sla_status !== "",
     items:            [],
     timeline:         [],
   };
@@ -671,26 +682,26 @@ function sumItemWeights(items: OrderItem[]): string {
 
 const TERMINAL_STATES = new Set(["DELIVERED", "FAILED", "RTO", "RTO_COMPLETE"]);
 
-// ✅ O2 — TRUE return-shipment states only. These are the reverse-logistics
-// shipments (PRD lifecycle §83) for which the backend will mint a return OTP.
-// A forward-delivery OTP is SMS'd to the customer and must NOT be shown to an
-// admin, so forward states stay "Not applicable".
+// ✅ O2 / gap #1 — the detail payload now exposes `is_return` (+ `shipment_type`),
+// so the return-OTP control gates on that flag. RETURN_STATES is the fallback
+// heuristic when the flag is absent: the reverse-logistics states (PRD §83) for
+// which the backend mints a return OTP. A forward-delivery OTP is SMS'd to the
+// customer and must NOT be shown to an admin, so plain forward states stay
+// "Not applicable".
 //
-// ⚠️ RTO / RTO_COMPLETE are deliberately EXCLUDED: they are forward orders that
-// went Return-To-Origin, and the backend rejects them with
-// "return OTP applies only to return shipments" (verified live 2026-06-23).
-// This contradicts PRD §59/§60 ("forward order in RTO → Return OTP shown") —
-// the conflict needs a backend decision. Until then we gate on the API's real
-// behaviour so RTO orders show "Not applicable" instead of a button that errors.
-// TODO(backend): expose an is_return / shipment_type flag on the detail payload
-// so this can key off identity instead of a state heuristic.
+// Forward orders in RTO are eligible too: the backend now accepts return-OTP
+// generation for them (resolved 2026-06-25; was VALIDATION_FAILED), per PRD
+// §59/§60. They're handled by the explicit `state === "RTO"` check in isReturn,
+// NOT added to this set (they're forward orders, not true return shipments).
 const RETURN_STATES = new Set([
   "OUT_FOR_PICKUP", "PICKUP_COMPLETED", "RETURN_INITIATED", "RETURN_OUT_FOR_PICKUP",
 ]);
 
 function resolveMonitoringStatus(raw: RawShipmentDetail): MonitoringStatus {
   const ms = (raw.monitoring_status ?? "").toUpperCase();
-  if (ms === "BREACH" || ms === "BREACHED" || ms === "CRITICAL") return "Breach";
+  // "DELAYED" is the detail-payload term for a breach (the board list uses
+  // "BREACHED"); both map to the red "Breach" banner. (BE handoff 2026-06-25 §5)
+  if (ms === "BREACH" || ms === "BREACHED" || ms === "DELAYED" || ms === "CRITICAL") return "Breach";
   if (ms === "AT_RISK")                                           return "At Risk";
   if (ms === "ON_TRACK" || ms === "ON_TIME")                     return "On Time";
   // No field from backend — fall back to "On Time" (safe default for terminal orders).
@@ -788,8 +799,12 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
     // ✅ O1 — delivery geocode for a precise map pin (null when not geocoded).
     deliveryLat:     raw.delivery_lat ?? null,
     deliveryLng:     raw.delivery_lng ?? null,
-    // ✅ O2 — return shipments expose the return-OTP control; forward shipments don't.
-    isReturn:        RETURN_STATES.has((raw.state ?? "").toUpperCase()),
+    // ✅ O2 / gap #1 — show the return-OTP control for true return shipments
+    // (is_return flag, state heuristic as fallback) AND forward orders in RTO
+    // (the backend now mints a return OTP for them).
+    isReturn:        raw.is_return === true
+                  || (raw.state ?? "").toUpperCase() === "RTO"
+                  || RETURN_STATES.has((raw.state ?? "").toUpperCase()),
     eta:             resolveEta(raw, o?.edd_text ?? (raw.sla_end_at ? fmtTime(raw.sla_end_at) : null)),
     delayMinutes:    resolveDelayMinutes(raw),
     orderValue,
@@ -1184,10 +1199,10 @@ function adaptAttendanceSession(s: RawAttendanceSession): RiderAttendanceRecord 
     checkIn:      fmtTime(s.login_at),
     checkOut:     fmtTime(s.logout_at),
     hoursWorked:  fmtDuration(s.duration_minutes ?? 0),    // ✅ A5
-    // ✅ A3 — per-session break minutes (overlapping breaks). Inactive Time has NO
-    // backend source (confirmed: not provided on any endpoint) → stays "—".
+    // ✅ A3 — per-session break minutes (overlapping breaks).
     breakTime:    s.break_minutes != null ? fmtDuration(s.break_minutes) : "—",
-    inactiveTime: "—",
+    // ✅ gap #7 — auto-inactive minutes, now provided by the API (BE handoff 2026-06-25).
+    inactiveTime: s.inactive_minutes != null ? fmtDuration(s.inactive_minutes) : "—",
     // ✅ A4 — manual-mark flag + reason from the session row.
     manualMark:   s.is_manual_mark ?? false,
     reason:       s.reason ?? "—",

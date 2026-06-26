@@ -203,12 +203,17 @@ function orderQueryParams(filters: OrderFilters): Record<string, unknown> {
   };
 }
 
-// ✅ D5 — Timeline ("Timelines" column) display labels → sla_status API enum.
-// Only in-flight shipments are sla_status-filterable server-side (per contract).
+// ✅ D5 / gap #4 — Timeline ("Timelines" column) display labels → sla_status API
+// enum. Backend now accepts ON_TIME | AT_RISK | BREACHED (BE handoff 2026-06-25).
+// ⚠️ Known backend issue (verified 2026-06-26): the server only honors BREACHED —
+// sla_status=ON_TIME (and AT_RISK) returns 0 rows even when matching orders exist
+// (e.g. the Done tab is 100% ON_TIME yet filtering ON_TIME returns nothing). So the
+// "On Track" / "At Risk" filters will read empty until the backend fixes it; the
+// FE sends the correct enum so they light up the moment it does.
 const ORDER_SLA_TO_API: Record<string, string> = {
   "On Track": "ON_TIME",
   "On Time":  "ON_TIME",
-  "At Risk":  "BREACHED",   // no distinct AT_RISK filter server-side; group with breached
+  "At Risk":  "AT_RISK",    // was "BREACHED" (stale) — backend added the AT_RISK enum
   "Delayed":  "BREACHED",
   "Breach":   "BREACHED",
 };

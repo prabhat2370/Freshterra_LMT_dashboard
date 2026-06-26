@@ -10,7 +10,7 @@
 //     1440 viewport — VISUAL-QA fix A), containing three toggle-gated sections:
 //       A — Dispatch Settings (Switch) → Breach Threshold % (20, "%") +
 //           Second Breach Threshold % (40, "%") side-by-side, then
-//           Auto-Assignment Timeout (40, "%") on its own row below.
+//           Auto-Assignment Timeout (40, "sec") on its own row below.
 //       B/C — Value Based OTP (Switch) → Value based OTP (500, "₹") and
 //           Geofence (Switch) → Geofence Radius (500, "meters") rendered as TWO
 //           side-by-side section columns; each toggle inline beside its label.

@@ -323,6 +323,10 @@ export default function DashboardPage() {
     },
     { id: "timelines", header: "Timelines", width: "143px",
       cell: (o) => {
+        // gap #4 — backend sent no sla_status → neutral dash, not "On Track".
+        if (o.monitoringKnown === false) {
+          return <span className="text-[12px] leading-[140%] text-text-grey">—</span>;
+        }
         const label =
           o.monitoringStatus === "On Time" ? "On Track" :
           o.monitoringStatus === "Breach"  ? "Delayed"  :
@@ -330,6 +334,7 @@ export default function DashboardPage() {
         return <StatusBadge status={o.monitoringStatus} label={label} className="w-[108px]" />;
       },
     },
+
     { id: "action", header: "Action", width: "91px", align: "center",
       cell: (o) => (
         <DropdownMenu>
