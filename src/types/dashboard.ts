@@ -305,6 +305,7 @@ export interface OrderFilters {
   orderClass:     string;
   paymentSearch:  string;
   timelineStatus: string;
+  storeId:        string;   // board-selected store (URL-driven SSR); "" = session/all
   page:           number;
   pageSize:       number;
 }
@@ -320,6 +321,7 @@ export const DEFAULT_FILTERS: OrderFilters = {
   orderClass:     "",
   paymentSearch:  "",
   timelineStatus: "",
+  storeId:        "",
   page:           1,
   pageSize:       20,
 };

@@ -29,12 +29,14 @@ import { cn } from "@/lib/utils";
 export function FilterTextInput({
   value,
   onChange,
+  onEnter,
   placeholder,
   ariaLabel,
   icon = "search",
 }: {
   value: string;
   onChange: (v: string) => void;
+  onEnter?: () => void;
   placeholder: string;
   ariaLabel: string;
   icon?: "search" | "calendar";
@@ -45,6 +47,7 @@ export function FilterTextInput({
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter?.(); } }}
         placeholder={placeholder}
         aria-label={ariaLabel}
         className={cn(

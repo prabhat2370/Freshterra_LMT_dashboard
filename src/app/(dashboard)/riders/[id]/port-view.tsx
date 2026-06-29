@@ -49,7 +49,6 @@ import { loadSession } from "@/lib/auth/session";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  fetchStoreList,
   assignRiderToStore,
   exportRiderShipmentsCsv,
   exportRiderAttendanceCsv,
@@ -70,7 +69,7 @@ const MANAGEMENT_TABS: { id: ManagementTab; label: string }[] = [
   { id: "attendance", label: "Attendance" },
 ];
 
-export function PortView({ rider }: { rider: RiderDetail }) {
+export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawStoreListItem[] }) {
   const [tab, setTab] = React.useState<ManagementTab>("orders");
   const [attendanceOpen, setAttendanceOpen] = React.useState(false);
   // Today's latest entry — used only to PREFILL the drawer (so the admin can add a
@@ -100,12 +99,9 @@ export function PortView({ rider }: { rider: RiderDetail }) {
   // omitting valid_until on assign-to-store makes the change auto-revert at IST
   // EOD ("for today"). PRD: disabled while the rider has an active order.
   const router = useRouter();
-  const [stores, setStores] = React.useState<RawStoreListItem[]>([]);
+  // Stores for the "Change Home store" dropdown — fetched SERVER-side (passed in).
   const [selectedStore, setSelectedStore] = React.useState("");
   const [changingStore, setChangingStore] = React.useState(false);
-  React.useEffect(() => {
-    fetchStoreList().then(setStores).catch(() => setStores([]));
-  }, []);
   // ✅ RP5/RP6 — Management "Download" exports the ACTIVE tab as CSV (Orders →
   // shipments report, Attendance → attendance report).
   const [downloading, setDownloading] = React.useState(false);

@@ -1,49 +1,32 @@
 "use client";
 
 /**
- * RidersClient — Rider management screen client view (spec §5.4).
+ * RidersClient — Rider management screen CLIENT view (spec §5.4), URL-driven SSR.
  *
- * Composes the merged shared primitives:
- *  - TopBar (variant="page") — title "Riders management" (§5.4).
- *  - StatCard ×5 — KPI strip (§5.4: Total Riders / Onboarded / Pending /
- *    Present Today / Active).
- *  - DataTable<RiderRow> — roster table with the §5.4 columns + the §5.4 filter
- *    row (caller-supplied inputs) + screen-local pagination in the pagination slot.
- *  - StatusBadge — Current Status (presence) + Overall KYC Status (KYC text).
- *  - ReassignRiderDrawer / UpdateAttendanceDrawer — screen-local drawers.
+ * All roster DATA arrives as props from the server page (page.tsx). This component
+ * only renders + drives navigation: every filter / pagination change calls
+ * router.push("/riders?…") (wrapped in useTransition for a pending state), which
+ * re-runs the server fetch. Text filters (rider / phone) navigate on Enter.
  *
- * Data via fetchRiderRosterMetrics + fetchRiderRoster(filters) (server-shaped:
- * filters become query params; pagination + filtering done server-side, mocked
- * client-side for now).
- *
- * Tokens only; no hex. <Toaster /> is mounted by Dev A in the layout — we only
- * call toast() from inside the drawers.
+ * Composes the shared primitives: TopBar, StatCard ×5 (KPI strip), DataTable<RiderRow>
+ * (roster + §5.4 filter row + screen-local pagination), StatusBadge. The reassign /
+ * attendance drawers are mounted for parity but have no trigger on this screen
+ * (their canonical entry points are §5.3/§5.5/§5.6).
  */
 
 import * as React from "react";
-import { Download, MoreVertical } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Download } from "lucide-react";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import {
-  fetchRiderRosterMetrics,
-  fetchRiderRoster,
-  exportRidersCsv,
-  fetchStoreList,
-} from "@/lib/services";
+import { exportRidersCsv } from "@/lib/services";
 import type { FilterSelectOption } from "./roster-filters";
 import { downloadBlob } from "@/lib/utils";
 import {
-  DEFAULT_RIDER_FILTERS,
   type RiderRow,
   type RiderRosterFilters,
   type RiderRosterMetrics,
@@ -52,95 +35,73 @@ import { FilterTextInput, FilterSelect, FilterDateInput } from "./roster-filters
 import { RosterPagination } from "./roster-pagination";
 import { ReassignRiderDrawer } from "./reassign-rider-drawer";
 import { UpdateAttendanceDrawer } from "./update-attendance-drawer";
+import { buildRiderQuery } from "./url-state";
 
 // §5.4 filter dropdown option sets.
-// Current Status: the PRD's 3-state shift model (Active / Inactive / Not Present).
-// These values match RiderRow.currentStatus exactly; services filters by bucket
-// client-side because the API can't OR the multiple raw enums each bucket spans.
 const STATUS_OPTIONS = ["Active", "Inactive", "Not Present"];
-// KYC filter (the "Overall KYC Status" column). Display values mirror the column
-// (Verified/Pending/Rejected); services maps them to the API kyc_status enum.
 const KYC_OPTIONS = ["Verified", "Pending", "Rejected"];
 
-// Rider detail route (§5.4 Rider column blue link → §5.5 Port View, built in
-// the batch wave). id encoded per the house rule.
 const riderDetailHref = (id: string) => `/riders/${encodeURIComponent(id)}`;
 
-export function RidersClient() {
-  const [metrics, setMetrics] = React.useState<RiderRosterMetrics | null>(null);
-  const [rows, setRows] = React.useState<RiderRow[]>([]);
-  const [totalCount, setTotalCount] = React.useState(0);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [filters, setFilters] = React.useState<RiderRosterFilters>(
-    DEFAULT_RIDER_FILTERS,
+interface RidersClientProps {
+  filters:          RiderRosterFilters;   // parsed from the URL by the server page
+  metrics:          RiderRosterMetrics | null;
+  rows:             RiderRow[];
+  totalCount:       number;
+  warehouseOptions: FilterSelectOption[];
+  loadFailed:       boolean;
+}
+
+export function RidersClient({
+  filters,
+  metrics,
+  rows,
+  totalCount,
+  warehouseOptions,
+  loadFailed,
+}: RidersClientProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = React.useTransition();
+
+  // ── URL navigation (replaces the old setFilters/state) ─────────────────────
+  const pushFilters = React.useCallback(
+    (f: RiderRosterFilters) => {
+      const qs = buildRiderQuery(f);
+      startTransition(() => router.push(qs ? `/riders?${qs}` : "/riders"));
+    },
+    [router],
   );
-
-  // Drawer state. NOTE (supervisor / boundary): the CANONICAL triggers for both
-  // drawers live OUTSIDE this screen — reassign on Order details / Rider detail
-  // (§5.3/§5.5), attendance on Rider detail (§5.6). The §5.4 roster design shows
-  // no drawer trigger, so we expose them via a per-row actions menu as a usable
-  // entry point on this screen and keep the drawers importable for the host
-  // screens. (gap: confirm whether the roster row should open these at all.)
-  const [reassignOpen, setReassignOpen] = React.useState(false);
-  const [attendanceOpen, setAttendanceOpen] = React.useState(false);
-  const [activeRider, setActiveRider] = React.useState<RiderRow | null>(null);
-
-  // Filter setter — resets to page 1 on any non-page change (matches Express Hub).
+  // Mirrors the old setFilter: any change except page/pageSize resets to page 1.
   const setFilter = React.useCallback(
-    <K extends keyof RiderRosterFilters>(key: K, value: RiderRosterFilters[K]) =>
-      setFilters((prev) => ({
-        ...prev,
+    <K extends keyof RiderRosterFilters>(key: K, value: RiderRosterFilters[K]) => {
+      const next: RiderRosterFilters = {
+        ...filters,
         [key]: value,
         ...(key === "page" || key === "pageSize" ? {} : { page: 1 }),
-      })),
-    [],
+      };
+      pushFilters(next);
+    },
+    [filters, pushFilters],
   );
 
-  React.useEffect(() => {
-    // Metrics are non-critical chrome — swallow errors so a failure here never
-    // takes down the page (leaves the "—" placeholders).
-    fetchRiderRosterMetrics().then(setMetrics).catch(() => setMetrics(null));
-  }, []);
+  // ── Text-filter inputs: local, navigate on Enter (search-on-Enter) ─────────
+  const [riderInput, setRiderInput] = React.useState(filters.rider);
+  const [phoneInput, setPhoneInput] = React.useState(filters.phone);
+  React.useEffect(() => { setRiderInput(filters.rider); }, [filters.rider]);
+  React.useEffect(() => { setPhoneInput(filters.phone); }, [filters.phone]);
 
-  // Warehouse filter options come from the live store list (the dropdown shows
-  // each store's NAME but the filter sends its store CODE, which is what the API
-  // store_id param expects). Empty on failure → the dropdown degrades to none.
-  const [warehouseOptions, setWarehouseOptions] = React.useState<FilterSelectOption[]>([]);
-  React.useEffect(() => {
-    fetchStoreList()
-      .then((stores) =>
-        setWarehouseOptions(stores.map((s) => ({ label: s.name, value: s.store_id }))),
-      )
-      .catch(() => setWarehouseOptions([]));
-  }, []);
+  // Drawer state — mounted for parity; no trigger on this screen (see header note).
+  const [reassignOpen, setReassignOpen] = React.useState(false);
+  const [attendanceOpen, setAttendanceOpen] = React.useState(false);
+  const [activeRider] = React.useState<RiderRow | null>(null);
 
-  // store CODE → display NAME. The roster endpoint only returns store_id (the
-  // code), so the Warehouse column resolves the name from the store list (same
-  // source as the dropdown). Falls back to the code when a store isn't listed.
+  // store CODE → display NAME (Warehouse column resolves the name from the store
+  // list; falls back to the code when a store isn't listed).
   const storeNameById = React.useMemo(() => {
     const m = new Map<string, string>();
     for (const o of warehouseOptions) if (typeof o !== "string") m.set(o.value, o.label);
     return m;
   }, [warehouseOptions]);
-
-  React.useEffect(() => {
-    setLoading(true);
-    setError(null);
-    fetchRiderRoster(filters)
-      .then(({ rows, totalCount }) => {
-        setRows(rows);
-        setTotalCount(totalCount);
-      })
-      .catch((e) => {
-        // Don't let an API failure (down backend, expired session, …) crash the
-        // page — surface it as an inline empty/error state instead.
-        setRows([]);
-        setTotalCount(0);
-        setError(e?.message || "Couldn't load riders. Please try again.");
-      })
-      .finally(() => setLoading(false));
-  }, [filters]);
 
   // §5.4 directory CSV export (B8) — server returns the CURRENT filtered view.
   const [exporting, setExporting] = React.useState(false);
@@ -165,16 +126,12 @@ export function RidersClient() {
     { label: "Active", value: metrics?.active ?? "—" },
   ];
 
-  // §5.4 columns. Rider = blue link; KYC = green "Verified" text (StatusBadge
-  // text-kind); Current Status = presence badge. Actions column is screen-local
-  // (drawer entry points) — not in §5.4, gap-commented.
   const columns: ColumnDef<RiderRow>[] = [
     {
       id: "rider",
       header: "Rider",
       width: "218.4px",
       cell: (r) => (
-        // PROPOSED href (gap: rider-detail route not in pilot — not created).
         <a
           href={riderDetailHref(r.id)}
           onClick={(e) => e.stopPropagation()}
@@ -228,20 +185,20 @@ export function RidersClient() {
     },
   ];
 
-  // §5.4 filter row — one node per column (null for KYC + actions, which have no
-  // designed filter). Caller-supplied inputs per the DataTable contract.
   const filterRow: (React.ReactNode | null)[] = [
     <FilterTextInput
       key="f-rider"
-      value={filters.rider}
-      onChange={(v) => setFilter("rider", v)}
+      value={riderInput}
+      onChange={setRiderInput}
+      onEnter={() => setFilter("rider", riderInput.trim())}
       placeholder="Search Rider"
       ariaLabel="Search by rider name"
     />,
     <FilterTextInput
       key="f-phone"
-      value={filters.phone}
-      onChange={(v) => setFilter("phone", v)}
+      value={phoneInput}
+      onChange={setPhoneInput}
+      onEnter={() => setFilter("phone", phoneInput.trim())}
       placeholder="Search Phone Number"
       ariaLabel="Search by phone number"
     />,
@@ -281,9 +238,6 @@ export function RidersClient() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* §5.4 TopBar. location/logout are pure-display per OQ-4; the canonical
-          control set is owned by the shell — we pass the page title only and a
-          display-only location chip to match §5.4. */}
       <TopBar
         variant="page"
         title="Riders management"
@@ -300,15 +254,9 @@ export function RidersClient() {
           ))}
         </div>
 
-        {/* Roster card: header (Download) + table.
-            VISUAL-QA (RM-04): card radius 12 (rounded-xl / --radius-panel; was 8). */}
+        {/* Roster card: header (Download) + table. */}
         <div className="flex flex-col rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
-          {/* VISUAL-QA (RM-05): the "Riders" card title is NOT in the design (the
-              table starts at the column headers) — removed. The Download action
-              stays, right-aligned. */}
           <div className="flex shrink-0 items-center justify-end px-4 py-4">
-            {/* §5.4 top-right Download icon btn → CSV export (B8) of the current
-                filtered directory view. */}
             <Button
               variant="default"
               size="icon"
@@ -328,8 +276,8 @@ export function RidersClient() {
               getRowId={(r) => r.id}
               stickyHeader
               filterRow={filterRow}
-              loading={loading}
-              emptySlot={error ?? "No riders found."}
+              loading={isPending}
+              emptySlot={loadFailed ? "Couldn't load riders. Please try again." : "No riders found."}
               ariaLabel="Rider roster"
               shrinkToFit
             />
@@ -345,7 +293,7 @@ export function RidersClient() {
         </div>
       </div>
 
-      {/* Drawers — mounted here; opened from the per-row actions menu. */}
+      {/* Drawers — mounted for parity; opened from a per-row actions menu on host screens. */}
       <ReassignRiderDrawer
         open={reassignOpen}
         onOpenChange={setReassignOpen}

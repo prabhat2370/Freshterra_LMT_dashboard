@@ -28,7 +28,7 @@ import { OrderActions } from "./order-actions";
 import { ReturnOtp } from "./return-otp";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { fetchOrderById } from "@/lib/services";
+import { fetchOrderById, fetchOrderInvoice } from "@/lib/services";
 import type { Order } from "@/types/dashboard";
 
 // Next.js 16 App Router: dynamic route params are a Promise.
@@ -41,6 +41,9 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
   const id = decodeURIComponent(rawId);
   const order = await fetchOrderById(id);
   if (!order) notFound();
+
+  // O3 — probe invoice availability SERVER-side; the Actions card reflects it.
+  const invoice = await fetchOrderInvoice(order.shipmentId ?? order.id).catch(() => null);
 
   // §5.2 TopBar meta: "{merchant} · Slot: {deliverySlot}". Both now come from the
   // Order record (backend-driven) — see types/dashboard.ts.
@@ -293,6 +296,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
             // detail/logs links above, which already use shipmentId ?? id.
             orderId={order.shipmentId ?? order.id}
             riderName={order.rider?.name ?? null}
+            invoice={invoice}
           />
 
           {/* Order Timeline (§5.2: vertical dots, filled = done, last hollow =

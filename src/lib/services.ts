@@ -136,8 +136,8 @@ import type {
  * On staging these read ~0 when no rider is checked in — that is PRD-accurate,
  * not a bug. Each source is independently catch-guarded.
  */
-export async function fetchMetrics(): Promise<DashboardMetrics> {
-  const storeId = await sessionStoreId();
+export async function fetchMetrics(storeIdOverride?: string): Promise<DashboardMetrics> {
+  const storeId = storeIdOverride || (await sessionStoreId());
   const shipTotal = async (tab: string) =>
     (await apiRequest<RawShipmentsPage>(
       `${ENDPOINTS.shipments}${buildQuery({ tab, page: 1, page_size: 1 })}`,
@@ -198,6 +198,8 @@ function orderQueryParams(filters: OrderFilters): Record<string, unknown> {
     dispatch_class:   filters.orderClass ? filters.orderClass.toUpperCase() : undefined,
     payment_mode:     filters.paymentSearch ? filters.paymentSearch.toUpperCase() : undefined,
     sla_status:       ORDER_SLA_TO_API[filters.timelineStatus] ?? undefined,
+    // Board-selected store (URL-driven SSR). Empty → unscoped (session default).
+    store_id:         filters.storeId || undefined,
     date_from:        day,
     date_to:          day,
   };
@@ -222,8 +224,8 @@ const ORDER_SLA_TO_API: Record<string, string> = {
 export async function fetchOrders(filters: OrderFilters): Promise<OrdersResponse> {
   const baseParams = orderQueryParams(filters);
   // ✅ D4 — one /shipments/summary call replaces the five per-tab count requests.
-  // Scope the summary to the same store as the page (omit unsupported row filters).
-  const storeId = (await sessionStoreIds()).find((s) => s !== "*");
+  // Scope the summary to the board-selected store (URL-driven), else the session store.
+  const storeId = filters.storeId || (await sessionStoreIds()).find((s) => s !== "*");
 
   const [raw, summary] = await Promise.all([
     apiRequest<RawShipmentsPage>(
@@ -318,8 +320,8 @@ async function resolveStoreId(): Promise<string> {
  *    • presence section empty      → roster bucket (active_shipments_count > 0
  *      → Busy; non-suspended, no active orders → In Store; Returning stays [])
  *  Tab counts are derived from the resolved lists, never from presence.counts. */
-export async function fetchShiftRiders(status: RiderShiftTab): Promise<RidersResponse> {
-  const storeId = await sessionStoreId();
+export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: string): Promise<RidersResponse> {
+  const storeId = storeIdOverride || (await sessionStoreId());
   if (!storeId) {
     return { riders: [], totalCount: 0, tabCounts: { inStore: 0, busy: 0, returning: 0 } };
   }
@@ -358,8 +360,8 @@ export async function fetchShiftRiders(status: RiderShiftTab): Promise<RidersRes
 /** Current board auto-assignment state (Deliveries "Auto assigning orders"
  *  toggle). Read from presence.capacity.auto_allocation_enabled, which is
  *  dispatcher-readable (§5.3). Never throws — defaults to false on any failure. */
-export async function fetchAutoAssignEnabled(): Promise<boolean> {
-  const storeId = await sessionStoreId();
+export async function fetchAutoAssignEnabled(storeIdOverride?: string): Promise<boolean> {
+  const storeId = storeIdOverride || (await sessionStoreId());
   if (!storeId) return false;
   try {
     const p = await apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId));
@@ -373,8 +375,8 @@ export async function fetchAutoAssignEnabled(): Promise<boolean> {
  *  The same endpoint the Settings page writes via saveDispatchSettings. Requires
  *  lm_store_manager | lm_ops_admin; a dispatcher gets 403 → INSUFFICIENT_SCOPE,
  *  surfaced as an ApiError so the caller can revert the optimistic toggle. */
-export async function setAutoAssignEnabled(enabled: boolean): Promise<{ ok: true }> {
-  const storeId = await requireStoreId();
+export async function setAutoAssignEnabled(enabled: boolean, storeIdOverride?: string): Promise<{ ok: true }> {
+  const storeId = storeIdOverride || (await requireStoreId());
   await apiRequest<unknown>(ENDPOINTS.autoAllocation(storeId), {
     method: "PATCH",
     body: JSON.stringify({ enabled }),

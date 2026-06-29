@@ -43,7 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { fetchEligibleRiders } from "@/lib/services";
+import { getEligibleRidersAction } from "./actions";
 import { ApiError } from "@/lib/api/client";
 import type { EligibleRider } from "@/types/dashboard";
 
@@ -75,7 +75,8 @@ export function ReassignRiderDrawer({
 
   const loadRiders = React.useCallback((signal?: { active: boolean }) => {
     setRiders(null);
-    fetchEligibleRiders()
+    // Server Action (runs on the server) — on-click fetch, no SSR moment to use.
+    getEligibleRidersAction()
       .then((list) => { if (!signal || signal.active) setRiders(list); })
       .catch(() => { if (!signal || signal.active) setRiders([]); });
   }, []);

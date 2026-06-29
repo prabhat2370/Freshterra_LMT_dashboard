@@ -28,7 +28,7 @@ import { Star } from "lucide-react";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { fetchRiderDetail } from "@/lib/services";
+import { fetchRiderDetail, fetchStoreList } from "@/lib/services";
 import { ApiError } from "@/lib/api/client";
 import { PortView } from "./port-view";
 
@@ -53,7 +53,12 @@ interface RiderDetailPageProps {
 export default async function RiderDetailPage({ params }: RiderDetailPageProps) {
   const { id: rawId } = await params;
   const id = decodeURIComponent(rawId);
-  const rider = await fetchRiderDetailOrNull(id);
+  // Rider detail + store list (for the "Change Home store" dropdown) fetched
+  // SERVER-side in parallel; the store list is non-critical → degrades to [].
+  const [rider, stores] = await Promise.all([
+    fetchRiderDetailOrNull(id),
+    fetchStoreList().catch(() => []),
+  ]);
   if (!rider) notFound();
 
   return (
@@ -107,7 +112,7 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
 
       {/* Body regions (KPI strip → two-column profile/performance/management +
           right column) all live in the interactive client view. */}
-      <PortView rider={rider} />
+      <PortView rider={rider} stores={stores} />
     </>
   );
 }

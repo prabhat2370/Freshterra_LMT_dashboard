@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
-import { reassignOrderRider, fetchOrderInvoice, type OrderInvoice } from "@/lib/services";
+import { reassignOrderRider, type OrderInvoice } from "@/lib/services";
 import type { EligibleRider } from "@/types/dashboard";
 
 // O3 — human-readable copy for non-READY invoice statuses.
@@ -26,9 +26,11 @@ export interface OrderActionsProps {
   orderId: string;
   /** Currently assigned rider name (null = unassigned → "Assign Order"). */
   riderName: string | null;
+  /** Invoice availability, probed SERVER-side and passed in (O3). null → unavailable. */
+  invoice: OrderInvoice | null;
 }
 
-export function OrderActions({ orderId, riderName }: OrderActionsProps) {
+export function OrderActions({ orderId, riderName, invoice }: OrderActionsProps) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   // Track the rider chosen in the drawer so the card reflects the reassignment
   // (visible state change beyond the toast, §5.3 CONSTRAINTS).
@@ -42,21 +44,9 @@ export function OrderActions({ orderId, riderName }: OrderActionsProps) {
     setAssignedTo(rider.name);
   };
 
-  // O3 — Probe invoice availability up front so the button reflects the real
-  // state instead of looking live but always failing. The ERPNext invoice is
-  // only READY once a delivery note exists; other statuses (UNCONFIGURED,
-  // NOT_FOUND, …) mean there's nothing to download.
-  const [invoice, setInvoice] = React.useState<OrderInvoice | null>(null);
-  const [invoiceChecked, setInvoiceChecked] = React.useState(false);
-  React.useEffect(() => {
-    let alive = true;
-    fetchOrderInvoice(orderId)
-      .then((inv) => { if (alive) setInvoice(inv); })
-      .catch(() => { /* leave null → generic unavailable on click */ })
-      .finally(() => { if (alive) setInvoiceChecked(true); });
-    return () => { alive = false; };
-  }, [orderId]);
-
+  // O3 — invoice availability is probed SERVER-side (passed as a prop). The
+  // ERPNext invoice is only READY once a delivery note exists; other statuses
+  // (UNCONFIGURED, NOT_FOUND, …) mean there's nothing to download.
   const invoiceReady = invoice?.status === "READY" && !!invoice.invoiceUrl;
 
   const handleDownloadInvoice = () => {
@@ -95,13 +85,11 @@ export function OrderActions({ orderId, riderName }: OrderActionsProps) {
         <Button
           type="button"
           variant="outline"
-          disabled={invoiceChecked && !invoiceReady}
+          disabled={!invoiceReady}
           onClick={handleDownloadInvoice}
           className="h-[40px] w-full rounded-[6px] border-[1.5px] border-brand-500 px-4 py-3 text-[14px] font-semibold text-brand-500 hover:bg-brand-50"
         >
-          {!invoiceChecked ? "Download Invoice"
-            : invoiceReady ? "Download Invoice"
-            : "Invoice Unavailable"}
+          {invoiceReady ? "Download Invoice" : "Invoice Unavailable"}
         </Button>
       </div>
 
