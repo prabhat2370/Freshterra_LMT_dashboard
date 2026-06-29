@@ -43,8 +43,9 @@ import { Eye, EyeOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { login, logout } from "@/lib/auth/auth";
-import { isAuthenticated, isSessionExpired, takeSessionEndReason } from "@/lib/auth/session";
+import { loginAction, logoutAction } from "@/lib/auth/auth-actions";
+import { getDeviceId } from "@/lib/auth/device";
+import { isAuthenticated, isSessionExpired, takeSessionEndReason, reloadSession } from "@/lib/auth/session";
 
 // Field length caps (A10) — generous, just to bound abuse/paste. RFC max email
 // length is 254; password upper bound is arbitrary-but-sane.
@@ -116,7 +117,8 @@ export function SignInView() {
     if (reason === "expired") setNotice("Your session has expired. Please log in again.");
 
     if (params.get("logout")) {
-      void logout();
+      // Clear the session server-side (cookies), then drop the client cache.
+      void logoutAction().then(() => reloadSession());
       return;
     }
     // Only bounce an already-signed-in user onward when the session is genuinely
@@ -150,15 +152,21 @@ export function SignInView() {
 
     setSubmitting(true);
     try {
-      // login() mints the session (mock or real POST /auth/lm/login) and throws
-      // an ApiError on bad credentials; redirect to the dashboard on success.
-      // A4: submit the trimmed email so trailing spaces never reach the backend.
-      await login(email.trim(), password);
+      // loginAction POSTs /auth/lm/login on the SERVER and sets the token cookies
+      // there. A4: submit the trimmed email so trailing spaces never reach the backend.
+      const res = await loginAction(email.trim(), password, getDeviceId());
+      if (!res.ok) {
+        // Auth/network failure (section B) — show the mapped message.
+        setError(res.message);
+        return;
+      }
+      // Cookies are set server-side — refresh the client session cache, then go.
+      reloadSession();
       // E-36: return to the originally-requested page when we have a safe one.
       router.push(returnToRef.current ?? "/dashboard");
-    } catch (err) {
-      // Auth/network failure (section B) — show the API message (or a fallback).
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      router.refresh();
+    } catch {
+      setError("Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
     }
