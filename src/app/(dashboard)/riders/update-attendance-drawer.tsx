@@ -7,7 +7,7 @@ import { SideDrawer, DRAWER_WIDTH_PX } from "@/components/dashboard/side-drawer"
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { submitAttendance } from "@/lib/services";
+import { submitAttendanceAction } from "@/lib/server-actions";
 import { ATTENDANCE_REASON_MAX } from "@/types/dashboard";
 import type { AttendanceDraft } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
@@ -431,16 +431,18 @@ export function UpdateAttendanceDrawer({
       // — we never edit an existing session in place. The drawer prefills from
       // today's latest entry for convenience, but each submit creates a new row,
       // so the table keeps the full punch-in/punch-out history for the day.
-      await submitAttendance(draft);
+      const res = await submitAttendanceAction(draft);
+      if (!res.ok) {
+        // Surface the failure (e.g. 403 for non-manager roles); keep the drawer
+        // open so the user can retry.
+        toast.error(res.message || "Couldn't update attendance. Please try again.");
+        return;
+      }
       onUpdated?.(draft);
       toast.success(`Attendance updated for ${riderName}`);
       onOpenChange(false);
-    } catch (e) {
-      // Surface the failure (e.g. 403 for non-manager roles) instead of crashing
-      // or falsely reporting success; keep the drawer open so the user can retry.
-      toast.error(
-        e instanceof Error ? e.message : "Couldn't update attendance. Please try again.",
-      );
+    } catch {
+      toast.error("Couldn't update attendance. Please try again.");
     } finally {
       setSubmitting(false);
     }

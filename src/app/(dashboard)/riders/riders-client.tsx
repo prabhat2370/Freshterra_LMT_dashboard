@@ -23,7 +23,7 @@ import { StatusBadge } from "@/components/dashboard/status-badge";
 import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { exportRidersCsv } from "@/lib/services";
+import { exportRidersCsvAction } from "@/lib/server-actions";
 import type { FilterSelectOption } from "./roster-filters";
 import { downloadBlob } from "@/lib/utils";
 import {
@@ -108,10 +108,11 @@ export function RidersClient({
   const handleExport = React.useCallback(async () => {
     setExporting(true);
     try {
-      const blob = await exportRidersCsv(filters);
-      downloadBlob(blob, "riders.csv");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't export riders.");
+      const res = await exportRidersCsvAction(filters);
+      if (!res.ok) { toast.error(res.message || "Couldn't export riders."); return; }
+      downloadBlob(new Blob([res.data], { type: "text/csv;charset=utf-8" }), "riders.csv");
+    } catch {
+      toast.error("Couldn't export riders.");
     } finally {
       setExporting(false);
     }

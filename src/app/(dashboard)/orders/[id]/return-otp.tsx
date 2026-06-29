@@ -10,7 +10,7 @@
 import * as React from "react";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { generateReturnOtp } from "@/lib/services";
+import { generateReturnOtpAction } from "@/lib/server-actions";
 
 export function ReturnOtp({ orderId, isReturn }: { orderId: string; isReturn: boolean }) {
   const [otp, setOtp] = React.useState("");
@@ -27,11 +27,12 @@ export function ReturnOtp({ orderId, isReturn }: { orderId: string; isReturn: bo
   const handleGenerate = async () => {
     setLoading(true);
     try {
-      const code = await generateReturnOtp(orderId);
-      setOtp(code);
+      const res = await generateReturnOtpAction(orderId);
+      if (!res.ok) { toast.error(res.message || "Couldn't generate the return OTP."); return; }
+      setOtp(res.data);
       toast.success("Return OTP generated.");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't generate the return OTP.");
+    } catch {
+      toast.error("Couldn't generate the return OTP.");
     } finally {
       setLoading(false);
     }

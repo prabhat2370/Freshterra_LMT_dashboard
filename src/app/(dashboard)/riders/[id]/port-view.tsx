@@ -49,10 +49,10 @@ import { loadSession } from "@/lib/auth/session";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  assignRiderToStore,
-  exportRiderShipmentsCsv,
-  exportRiderAttendanceCsv,
-} from "@/lib/services";
+  assignRiderToStoreAction,
+  exportRiderShipmentsCsvAction,
+  exportRiderAttendanceCsvAction,
+} from "@/lib/server-actions";
 import type { RawStoreListItem } from "@/lib/api/adapters";
 
 // Order lifecycle states that block a same-day store change (PRD §5.5): a rider
@@ -109,13 +109,14 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
     setDownloading(true);
     try {
       const riderId = rider.uuid ?? rider.id;
-      if (tab === "orders") {
-        downloadBlob(await exportRiderShipmentsCsv(riderId), `rider-${rider.id}-orders.csv`);
-      } else {
-        downloadBlob(await exportRiderAttendanceCsv(riderId), `rider-${rider.id}-attendance.csv`);
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't download the report.");
+      const res = tab === "orders"
+        ? await exportRiderShipmentsCsvAction(riderId)
+        : await exportRiderAttendanceCsvAction(riderId);
+      if (!res.ok) { toast.error(res.message || "Couldn't download the report."); return; }
+      const name = tab === "orders" ? `rider-${rider.id}-orders.csv` : `rider-${rider.id}-attendance.csv`;
+      downloadBlob(new Blob([res.data], { type: "text/csv;charset=utf-8" }), name);
+    } catch {
+      toast.error("Couldn't download the report.");
     } finally {
       setDownloading(false);
     }
@@ -130,12 +131,13 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
     if (!selectedStore) return;
     setChangingStore(true);
     try {
-      await assignRiderToStore(rider.uuid ?? rider.id, selectedStore); // no valid_until → today only
+      const res = await assignRiderToStoreAction(rider.uuid ?? rider.id, selectedStore); // no valid_until → today only
+      if (!res.ok) { toast.error(res.message || "Couldn't change home store."); return; }
       toast.success("Home store changed for today.");
       setSelectedStore("");
       router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't change home store.");
+    } catch {
+      toast.error("Couldn't change home store.");
     } finally {
       setChangingStore(false);
     }

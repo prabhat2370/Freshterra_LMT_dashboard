@@ -12,7 +12,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
-import { reassignOrderRider, type OrderInvoice } from "@/lib/services";
+import { type OrderInvoice } from "@/lib/services";
+import { reassignOrderRiderAction } from "@/lib/server-actions";
+import { ApiError } from "@/lib/api/client";
 import type { EligibleRider } from "@/types/dashboard";
 
 // O3 — human-readable copy for non-READY invoice statuses.
@@ -42,7 +44,10 @@ export function OrderActions({ orderId, riderName, invoice }: OrderActionsProps)
     // Let the error propagate to the drawer — it owns CONFLICT-specific feedback
     // (KYC not approved, suspended, wrong store) and list refresh. Update local
     // state only after the API confirms success.
-    await reassignOrderRider(orderId, rider.id);
+    const res = await reassignOrderRiderAction(orderId, rider.id);
+    // Re-throw as an ApiError so the drawer's CONFLICT (409) handling still fires;
+    // the structured result carries the code/status across the Server Action boundary.
+    if (!res.ok) throw new ApiError(res.code, res.status, res.message);
     setAssignedTo(rider.name);          // optimistic — card reflects it immediately
     router.refresh();                   // re-pull the server page so the rest stays in sync
   };

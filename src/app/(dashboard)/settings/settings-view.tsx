@@ -53,7 +53,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { saveDispatchSettings } from "@/lib/services";
+import { saveDispatchSettingsAction } from "@/lib/server-actions";
 import type { DispatchSettings } from "@/types/dashboard";
 import { cn } from "@/lib/utils";
 
@@ -247,19 +247,20 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveDispatchSettings(settings);
+      const res = await saveDispatchSettingsAction(settings);
+      if (!res.ok) {
+        toast.error(res.message || "Couldn't save settings. Please try again.");
+        return;
+      }
       // PROPOSED copy — §5.7 specifies a Save action + toast but not exact text.
       toast.success("Settings saved");
       // Re-pull the server-rendered initialSettings so `dirty` clears (Save
       // re-disables, the discard guard stands down) and the form reflects what
       // the backend actually persisted — mirrors the board/reassign refresh.
       router.refresh();
-    } catch (e) {
-      // Surface save failures (down backend / 403) instead of crashing or
-      // silently doing nothing.
-      toast.error(
-        e instanceof Error ? e.message : "Couldn't save settings. Please try again.",
-      );
+    } catch {
+      // The action itself failing (network) — surface a generic message.
+      toast.error("Couldn't save settings. Please try again.");
     } finally {
       setSaving(false);
     }

@@ -38,7 +38,12 @@ import type {
   RidersResponse,
 } from "@/types/dashboard";
 import { toast } from "sonner";
-import { exportOrdersCsv, setAutoAssignEnabled, reassignOrderRider } from "@/lib/services";
+import {
+  exportOrdersCsvAction,
+  setAutoAssignEnabledAction,
+  reassignOrderRiderAction,
+} from "@/lib/server-actions";
+import { ApiError } from "@/lib/api/client";
 import { loadSession } from "@/lib/auth/session";
 import { downloadBlob } from "@/lib/utils";
 import { buildDashboardQuery } from "./url-state";
@@ -145,12 +150,17 @@ export function DashboardView({
     setAutoAssign(next);
     setAutoAssignBusy(true);
     try {
-      await setAutoAssignEnabled(next, filters.storeId || undefined);
+      const res = await setAutoAssignEnabledAction(next, filters.storeId || undefined);
+      if (!res.ok) {
+        setAutoAssign(!next); // revert
+        toast.error(res.message || "Couldn't update auto-assignment.");
+        return;
+      }
       toast.success(next ? "Auto-assignment enabled." : "Auto-assignment paused.");
       startTransition(() => router.refresh());
-    } catch (e) {
+    } catch {
       setAutoAssign(!next); // revert
-      toast.error(e instanceof Error ? e.message : "Couldn't update auto-assignment.");
+      toast.error("Couldn't update auto-assignment.");
     } finally {
       setAutoAssignBusy(false);
     }
@@ -197,10 +207,11 @@ export function DashboardView({
   const handleExportOrders = async () => {
     setExporting(true);
     try {
-      const blob = await exportOrdersCsv(filters);
-      downloadBlob(blob, "orders.csv");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't export orders.");
+      const res = await exportOrdersCsvAction(filters);
+      if (!res.ok) { toast.error(res.message || "Couldn't export orders."); return; }
+      downloadBlob(new Blob([res.data], { type: "text/csv;charset=utf-8" }), "orders.csv");
+    } catch {
+      toast.error("Couldn't export orders.");
     } finally {
       setExporting(false);
     }
@@ -700,7 +711,9 @@ export function DashboardView({
         isReassignment={reassignOrder?.isReassignment ?? false}
         onReassigned={async (rider) => {
           if (!reassignOrder) return;
-          await reassignOrderRider(reassignOrder.id, rider.id);
+          const res = await reassignOrderRiderAction(reassignOrder.id, rider.id);
+          // Re-throw so the drawer's CONFLICT handling fires (see order-actions).
+          if (!res.ok) throw new ApiError(res.code, res.status, res.message);
           startTransition(() => router.refresh());
         }}
       />

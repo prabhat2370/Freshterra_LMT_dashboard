@@ -291,6 +291,14 @@ export interface RosterResponse {
   totalCount: number;
 }
 
+/** Result shape returned by Server Actions. Thrown errors are flattened across
+ *  the RPC boundary (the ApiError class/code/status is lost), so mutation actions
+ *  catch the ApiError and return this instead — the client branches on `ok` and
+ *  still has the code/status to preserve CONFLICT / 403 / etc. handling. */
+export type ActionResult<T = void> =
+  | { ok: true; data: T }
+  | { ok: false; code: string; status: number; message: string };
+
 // ─── Filter / Query Params ────────────────────────────────────────────────────
 // Becomes URLSearchParams when passed to /api/orders
 
