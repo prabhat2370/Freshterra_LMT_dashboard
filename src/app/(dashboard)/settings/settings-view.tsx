@@ -250,6 +250,10 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
       await saveDispatchSettings(settings);
       // PROPOSED copy — §5.7 specifies a Save action + toast but not exact text.
       toast.success("Settings saved");
+      // Re-pull the server-rendered initialSettings so `dirty` clears (Save
+      // re-disables, the discard guard stands down) and the form reflects what
+      // the backend actually persisted — mirrors the board/reassign refresh.
+      router.refresh();
     } catch (e) {
       // Surface save failures (down backend / 403) instead of crashing or
       // silently doing nothing.

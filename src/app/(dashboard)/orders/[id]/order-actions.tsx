@@ -7,6 +7,7 @@
 // renders everything else; only this card needs client state.
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,6 +32,7 @@ export interface OrderActionsProps {
 }
 
 export function OrderActions({ orderId, riderName, invoice }: OrderActionsProps) {
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   // Track the rider chosen in the drawer so the card reflects the reassignment
   // (visible state change beyond the toast, §5.3 CONSTRAINTS).
@@ -41,7 +43,8 @@ export function OrderActions({ orderId, riderName, invoice }: OrderActionsProps)
     // (KYC not approved, suspended, wrong store) and list refresh. Update local
     // state only after the API confirms success.
     await reassignOrderRider(orderId, rider.id);
-    setAssignedTo(rider.name);
+    setAssignedTo(rider.name);          // optimistic — card reflects it immediately
+    router.refresh();                   // re-pull the server page so the rest stays in sync
   };
 
   // O3 — invoice availability is probed SERVER-side (passed as a prop). The
