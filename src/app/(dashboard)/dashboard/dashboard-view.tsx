@@ -611,7 +611,7 @@ export function DashboardView({
                     {/* Data rows */}
                     <div className="min-h-0 flex-1 divide-y divide-dashed divide-grey-200 overflow-y-auto">
                       {pagedRiders.map(rider => (
-                        <div key={rider.id} className="flex h-[42px] items-center">
+                        <div key={rider.id} className="flex min-h-[42px] items-center py-2">
                           <div className="flex w-[133px] shrink-0 items-center px-4">
                             <div>
                               <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
@@ -646,7 +646,7 @@ export function DashboardView({
                     </div>
                     <div className="min-h-0 flex-1 divide-y divide-grey-200 overflow-y-auto border-t border-grey-200">
                       {pagedRiders.map(rider => (
-                        <div key={rider.id} className="flex h-[42px] items-center px-4 py-[4px]">
+                        <div key={rider.id} className="flex min-h-[42px] items-center px-4 py-2">
                           <div>
                             <p className="text-sm font-semibold leading-5 text-foreground">{rider.name}</p>
                             <p className="text-xs font-normal leading-[140%] text-black">{rider.phone}</p>

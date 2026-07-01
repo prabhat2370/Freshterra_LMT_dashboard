@@ -159,20 +159,21 @@ export async function fetchMetrics(storeIdOverride?: string): Promise<DashboardM
   ]);
 
   const s = summary?.shipments ?? undefined;
-  const rd = summary?.riders ?? undefined;
   const c = presence?.counts ?? {};
   const derivedCompletion = allOrders > 0 ? Math.round((doneOrders / allOrders) * 100) : 0;
 
   // PRD shift model — "Active" spans every on-shift location bucket (in_store
-  // idle + out_for_delivery busy + returning), so it stays ≥ Idle.
+  // idle + out_for_delivery busy + returning), so it stays ≥ Idle. Sourced from
+  // presence (NOT summary.riders.active) so the Active card equals the sum of the
+  // In Store / Busy / Returning rider-panel tabs, which read the same sections.
   const onShift = (c.in_store ?? 0) + (c.out_for_delivery ?? 0) + (c.returning ?? 0);
 
   return {
-    ordersToday:    s?.created ?? allOrders,
+    ordersToday:    s?.created ?? 0,
     completionPct:  s?.completion_rate != null ? Math.round(s.completion_rate * 100) : derivedCompletion,
     ordersAtRisk:   tier1,
     breaches:       tier2,
-    activeRiders:   rd?.active ?? onShift,
+    activeRiders:   onShift,
     idleRiders:     c.in_store ?? 0,
     inactiveRiders: (c.other ?? 0) + (c.location_issue ?? 0),
   };
@@ -308,6 +309,19 @@ async function resolveStoreId(): Promise<string> {
     throw new ApiError("NO_STORE_CONTEXT", 0, "No store available to save settings.");
   }
   return fallback;
+}
+
+/** Default store for a fresh Deliveries load with no ?storeId=: the session store
+ *  (store-scoped user), else the first ACTIVE store (all-stores admin), else the
+ *  first store, else null. Non-throwing sibling of resolveStoreId — used by the
+ *  board page to normalize the URL so the store chip, the fetched data, and the
+ *  URL all agree (see backend-gaps #2). Returns null (→ no redirect) when no store
+ *  is available, so a down store list can never cause a redirect loop. */
+export async function getDefaultStoreId(): Promise<string | null> {
+  const sessionStore = await sessionStoreId();
+  if (sessionStore) return sessionStore;
+  const stores = await fetchStoreList();
+  return stores.find((s) => s.active)?.store_id ?? stores[0]?.store_id ?? null;
 }
 
 /** Riders panel — GET /stores/:storeId/presence (primary sections) with

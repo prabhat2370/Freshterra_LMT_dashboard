@@ -12,6 +12,7 @@
 // default (unscoped orders; session store for riders/metrics).
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { redirect } from "next/navigation";
 import {
   fetchMetrics,
   fetchOrders,
@@ -19,8 +20,9 @@ import {
   fetchStoreList,
   fetchRiderOptions,
   fetchAutoAssignEnabled,
+  getDefaultStoreId,
 } from "@/lib/services";
-import { parseDashboardSearchParams, type RawSearchParams } from "./url-state";
+import { parseDashboardSearchParams, buildDashboardQuery, type RawSearchParams } from "./url-state";
 import { DashboardView } from "./dashboard-view";
 
 interface DashboardPageProps {
@@ -30,6 +32,19 @@ interface DashboardPageProps {
 
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const { filters, riderTab } = parseDashboardSearchParams(await searchParams);
+
+  // Normalize a fresh load (no ?storeId=) to a concrete store, so the store chip,
+  // the fetched data, and the URL all agree — and the URL is shareable. An
+  // all-stores admin lands on the first active store; a store-scoped user on their
+  // own store. Skipped once a store is present (no loop), and skipped entirely when
+  // no default is resolvable (getDefaultStoreId → null), so it never loops.
+  if (!filters.storeId) {
+    const defaultStore = await getDefaultStoreId();
+    if (defaultStore) {
+      redirect(`/dashboard?${buildDashboardQuery({ ...filters, storeId: defaultStore }, riderTab)}`);
+    }
+  }
+
   const storeId = filters.storeId || undefined;
 
   // All fetches degrade to null/empty so a down backend / expired session renders
