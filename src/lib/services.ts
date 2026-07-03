@@ -706,15 +706,30 @@ export async function dismissBreach(
  *  `{ items, total, … }` (verified live), but the doc shows a bare array — so
  *  accept either: a bare array, or an object carrying the list under
  *  items/riders/data. Anything else degrades to an empty list, not a throw. */
-export async function fetchEligibleRiders(): Promise<EligibleRider[]> {
-  const raw = await apiRequest<unknown>(ENDPOINTS.ridersAvailable);
+export async function fetchEligibleRiders(storeId?: string): Promise<EligibleRider[]> {
+  // Scope to the order's store when known (§5.3). The endpoint accepts ?storeId=.
+  const raw = await apiRequest<unknown>(
+    `${ENDPOINTS.ridersAvailable}${buildQuery({ storeId })}`,
+  );
   const list: RawAvailableRider[] = Array.isArray(raw)
     ? (raw as RawAvailableRider[])
     : (((raw as { items?: RawAvailableRider[]; riders?: RawAvailableRider[]; data?: RawAvailableRider[] } | null)?.items
         ?? (raw as { riders?: RawAvailableRider[] } | null)?.riders
         ?? (raw as { data?: RawAvailableRider[] } | null)?.data
         ?? []));
-  return list.map(adaptAvailableRider);
+  // PRD Epic 5: only Active + In-Store + Idle riders are eligible. /riders/available
+  // currently returns riders regardless of location/workload (backend-gaps #1) — so
+  // filter client-side as a stopgap: in-store AND no active shipments.
+  const eligible = list.filter((r) => {
+    const status = (r.status ?? "").toUpperCase();
+    const inStore = status === "AVAILABLE_IN_STORE" || status.endsWith("IN_STORE");
+    const busy = (r.active_shipments ?? r.active_shipments_count ?? 0) > 0;
+    return inStore && !busy;
+  });
+  // PRD: longest-idle-first (the API's ordering isn't guaranteed).
+  return eligible
+    .map(adaptAvailableRider)
+    .sort((a, b) => b.idleSinceMinutes - a.idleSinceMinutes);
 }
 
 /**
@@ -732,9 +747,12 @@ export async function fetchEligibleRiders(): Promise<EligibleRider[]> {
  *     today (A3). active → counted from the roster's mapped currentStatus, since
  *     the API has no single "active" filter (the bucket spans several enums).
  */
-export async function fetchRiderRosterMetrics(): Promise<RiderRosterMetrics> {
+export async function fetchRiderRosterMetrics(storeIdOverride?: string): Promise<RiderRosterMetrics> {
+  // Scope every count to the selected store (Warehouse filter) so the cards match
+  // the store-scoped roster. buildQuery skips store_id when it's blank/undefined.
+  const storeId = storeIdOverride || undefined;
   const count = async (q: Record<string, unknown>) =>
-    (await apiRequest<RawRidersPage>(`${ENDPOINTS.riders}${buildQuery(q)}`)).total ?? 0;
+    (await apiRequest<RawRidersPage>(`${ENDPOINTS.riders}${buildQuery({ store_id: storeId, ...q })}`)).total ?? 0;
   // Today in IST (the zone the attendance/present_on day is keyed on), YYYY-MM-DD.
   const todayIST = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -746,7 +764,7 @@ export async function fetchRiderRosterMetrics(): Promise<RiderRosterMetrics> {
     // "Active" has no server-side count (its enums can't be OR-ed), so derive it
     // from the mapped roster the same way the table + status filter do.
     apiRequest<RawRidersPage>(
-      `${ENDPOINTS.riders}${buildQuery({ page: 1, pageSize: ROSTER_BUCKET_FETCH_SIZE })}`,
+      `${ENDPOINTS.riders}${buildQuery({ store_id: storeId, page: 1, pageSize: ROSTER_BUCKET_FETCH_SIZE })}`,
     ).catch(() => null),
   ]);
 
@@ -1153,12 +1171,12 @@ export async function confirmQrSession(qrToken: string): Promise<{ ok: true }> {
  * 403s on /config) does NOT block the page — the real error surfaces only when
  * the user hits Save (saveDispatchSettings throws → the view shows an error toast).
  */
-export async function fetchDispatchSettings(): Promise<DispatchSettings> {
+export async function fetchDispatchSettings(storeIdOverride?: string): Promise<DispatchSettings> {
   let settings: DispatchSettings = { ...DEFAULT_DISPATCH_SETTINGS };
-  // STOPGAP (backend-gaps #8): default to the first store for an all-stores admin
-  // so the form reads the SAME store Save writes to. Replaced automatically once a
-  // real store context exists (sessionStoreId wins).
-  const storeId = await resolveStoreId().catch(() => null);
+  // Prefer the store selected in the navbar store switcher (Settings ?storeId=);
+  // else STOPGAP (backend-gaps #2/#8): resolve to session / first store so the
+  // form reads the SAME store Save writes to.
+  const storeId = storeIdOverride || (await resolveStoreId().catch(() => null));
 
   // dispatchEnabled + breachThresholdPct come from presence.capacity, which is
   // dispatcher-readable (§5.3). Best-effort overlay; failure keeps the baseline.
@@ -1201,8 +1219,8 @@ export async function fetchDispatchSettings(): Promise<DispatchSettings> {
  * All require lm_store_manager | lm_ops_admin — a dispatcher gets 403, surfaced
  * as an error toast by the Settings view.
  */
-export async function saveDispatchSettings(settings: DispatchSettings): Promise<{ ok: true }> {
-  const storeId = await resolveStoreId();
+export async function saveDispatchSettings(settings: DispatchSettings, storeIdOverride?: string): Promise<{ ok: true }> {
+  const storeId = storeIdOverride || (await resolveStoreId());
 
   const patchConfig = (key: string, value: unknown) =>
     apiRequest<unknown>(ENDPOINTS.configKey(key), {

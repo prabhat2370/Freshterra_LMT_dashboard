@@ -57,8 +57,8 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
 }
 
 // ── State mutations ──────────────────────────────────────────────────────────
-export async function saveDispatchSettingsAction(settings: DispatchSettings): Promise<ActionResult> {
-  return run(async () => { await saveDispatchSettings(settings); });
+export async function saveDispatchSettingsAction(settings: DispatchSettings, storeId?: string): Promise<ActionResult> {
+  return run(async () => { await saveDispatchSettings(settings, storeId); });
 }
 
 export async function reassignOrderRiderAction(orderId: string, riderId: string): Promise<ActionResult> {

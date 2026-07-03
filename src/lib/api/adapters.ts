@@ -782,6 +782,7 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
   return {
     id:              raw.saleor_order_id,
     shipmentId:      raw.shipment_id,
+    storeId:         raw.store_id ?? undefined,
     deliveryNote:    o?.delivery_note ?? undefined,
     orderUnavailable: raw.order_unavailable ?? !o,
     // ✅ O4 — top-level customer identity, falling back to the nested block.

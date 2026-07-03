@@ -22,9 +22,14 @@ import { StatCard } from "@/components/dashboard/stat-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { exportRidersCsvAction } from "@/lib/server-actions";
-import type { FilterSelectOption } from "./roster-filters";
+import { type RawStoreListItem } from "@/lib/api/adapters";
 import { downloadBlob } from "@/lib/utils";
 import {
   type RiderRow,
@@ -44,12 +49,12 @@ const KYC_OPTIONS = ["Verified", "Pending", "Rejected"];
 const riderDetailHref = (id: string) => `/riders/${encodeURIComponent(id)}`;
 
 interface RidersClientProps {
-  filters:          RiderRosterFilters;   // parsed from the URL by the server page
-  metrics:          RiderRosterMetrics | null;
-  rows:             RiderRow[];
-  totalCount:       number;
-  warehouseOptions: FilterSelectOption[];
-  loadFailed:       boolean;
+  filters:    RiderRosterFilters;   // parsed from the URL by the server page
+  metrics:    RiderRosterMetrics | null;
+  rows:       RiderRow[];
+  totalCount: number;
+  storeList:  RawStoreListItem[];    // stores for the navbar store switcher (= Warehouse filter)
+  loadFailed: boolean;
 }
 
 export function RidersClient({
@@ -57,7 +62,7 @@ export function RidersClient({
   metrics,
   rows,
   totalCount,
-  warehouseOptions,
+  storeList,
   loadFailed,
 }: RidersClientProps) {
   const router = useRouter();
@@ -99,9 +104,13 @@ export function RidersClient({
   // list; falls back to the code when a store isn't listed).
   const storeNameById = React.useMemo(() => {
     const m = new Map<string, string>();
-    for (const o of warehouseOptions) if (typeof o !== "string") m.set(o.value, o.label);
+    for (const s of storeList) m.set(s.store_id, s.name);
     return m;
-  }, [warehouseOptions]);
+  }, [storeList]);
+
+  // The store the navbar chip + roster are scoped to. Warehouse filter = store
+  // filter (same store CODE as the Deliveries board); the navbar switcher sets it.
+  const activeStoreId = filters.warehouse || storeList[0]?.store_id || "";
 
   // §5.4 directory CSV export (B8) — server returns the CURRENT filtered view.
   const [exporting, setExporting] = React.useState(false);
@@ -203,14 +212,9 @@ export function RidersClient({
       placeholder="Search Phone Number"
       ariaLabel="Search by phone number"
     />,
-    <FilterSelect
-      key="f-warehouse"
-      value={filters.warehouse}
-      onChange={(v) => setFilter("warehouse", v)}
-      placeholder="Select warehouse"
-      ariaLabel="Filter by warehouse"
-      options={warehouseOptions}
-    />,
+    // Warehouse column keeps no filter input — store selection moved to the navbar
+    // store switcher (Warehouse filter = the Deliveries store filter).
+    null,
     <FilterDateInput
       key="f-date"
       value={filters.lastDate}
@@ -242,9 +246,34 @@ export function RidersClient({
       <TopBar
         variant="page"
         title="Riders management"
-        location={{
-          address: "5th Block, Koramangala, near Jyoti Niva...122002",
-        }}
+        location={(() => {
+          const active = storeList.find((s) => s.store_id === activeStoreId);
+          if (!active) return undefined;
+          const chipLabel = [active.name, active.address_line, active.city, active.pincode]
+            .filter(Boolean).join(", ");
+          return {
+            address: chipLabel,
+            dropdownContent: storeList.length <= 1 ? null : (
+              <>
+                <DropdownMenuLabel className="text-xs text-text-grey">Select Store</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {storeList.map((s) => {
+                  const label = [s.name, s.address_line, s.city].filter(Boolean).join(", ");
+                  return (
+                    <DropdownMenuItem
+                      key={s.store_id}
+                      onSelect={() => setFilter("warehouse", s.store_id)}
+                      className={s.store_id === activeStoreId ? "font-medium text-brand-600" : ""}
+                    >
+                      {label}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </>
+            ),
+          };
+        })()}
+        onLogout={() => router.push("/signin?logout=1")}
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4 pt-4">

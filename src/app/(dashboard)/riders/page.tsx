@@ -9,13 +9,14 @@
  * renders its own TopBar and screen body (inside RidersClient).
  */
 
+import { redirect } from "next/navigation";
 import {
   fetchRiderRoster,
   fetchRiderRosterMetrics,
   fetchStoreList,
+  getDefaultStoreId,
 } from "@/lib/services";
-import type { FilterSelectOption } from "./roster-filters";
-import { parseRiderSearchParams, type RawSearchParams } from "./url-state";
+import { parseRiderSearchParams, buildRiderQuery, type RawSearchParams } from "./url-state";
 import { RidersClient } from "./riders-client";
 
 interface RidersPageProps {
@@ -26,16 +27,23 @@ interface RidersPageProps {
 export default async function RidersPage({ searchParams }: RidersPageProps) {
   const filters = parseRiderSearchParams(await searchParams);
 
+  // Full parity with the Deliveries board: the Warehouse filter IS the store filter,
+  // selected from the navbar store switcher. Normalize a fresh load with no
+  // ?warehouse= to a concrete store so the chip, the roster, the KPIs, and the URL
+  // all agree (see backend-gaps #2). Skipped once a store is present (no loop) and
+  // when no default resolves (getDefaultStoreId → null).
+  if (!filters.warehouse) {
+    const defaultStore = await getDefaultStoreId();
+    if (defaultStore) {
+      redirect(`/riders?${buildRiderQuery({ ...filters, warehouse: defaultStore })}`);
+    }
+  }
+
   const [roster, metrics, stores] = await Promise.all([
     fetchRiderRoster(filters).catch(() => null),
-    fetchRiderRosterMetrics().catch(() => null),
+    fetchRiderRosterMetrics(filters.warehouse).catch(() => null),
     fetchStoreList().catch(() => []),
   ]);
-
-  const warehouseOptions: FilterSelectOption[] = stores.map((s) => ({
-    label: s.name,
-    value: s.store_id,
-  }));
 
   return (
     <RidersClient
@@ -43,7 +51,7 @@ export default async function RidersPage({ searchParams }: RidersPageProps) {
       metrics={metrics}
       rows={roster?.rows ?? []}
       totalCount={roster?.totalCount ?? 0}
-      warehouseOptions={warehouseOptions}
+      storeList={stores}
       loadFailed={roster === null}
     />
   );

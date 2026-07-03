@@ -218,6 +218,7 @@ export interface FailedDeliveryRow {
 export interface Order {
   id:               string;   // display id = saleor_order_id (row key + title)
   shipmentId?:      string;   // last-mile shipment/fulfillment id — detail/logs/action routes key on THIS, not id
+  storeId?:         string;   // owning store CODE — scopes the assign eligible-riders fetch (§5.3)
   deliveryNote?:    string;   // ERP DN code (unified detail) — shown as "DN …" title
   orderUnavailable?: boolean; // unified detail: order-service hop failed (timeline still present)
   customerName:     string;

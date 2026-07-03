@@ -50,22 +50,24 @@ import type { EligibleRider } from "@/types/dashboard";
 export interface ReassignRiderDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Order/rider context shown in the header sub-line (e.g. "Order #12456"). */
+  /** Order context shown read-only in the drawer body (e.g. "DN-2025-0002"). */
   contextLabel?: string;
+  /** The order's store — scopes the eligible-riders list to that store (§5.3). */
+  storeId?: string;
   /**
    * Called on confirm — parent owns the mutation. Must return a Promise so the
    * drawer can await success before closing, and catch CONFLICT to refresh the list.
    */
   onReassigned?: (rider: EligibleRider) => Promise<void>;
-  /** True when a rider is already assigned — controls success toast copy. */
+  /** True when a rider is already assigned — controls title, button, and toast copy. */
   isReassignment?: boolean;
 }
 
 export function ReassignRiderDrawer({
   open,
   onOpenChange,
-  // contextLabel is part of the public props (header sub-line, OQ-5) but not yet
-  // rendered — SideDrawer has no subtitle slot. Accepted for API stability.
+  contextLabel,
+  storeId,
   onReassigned,
   isReassignment = false,
 }: ReassignRiderDrawerProps) {
@@ -76,10 +78,10 @@ export function ReassignRiderDrawer({
   const loadRiders = React.useCallback((signal?: { active: boolean }) => {
     setRiders(null);
     // Server Action (runs on the server) — on-click fetch, no SSR moment to use.
-    getEligibleRidersAction()
+    getEligibleRidersAction(storeId)
       .then((list) => { if (!signal || signal.active) setRiders(list); })
       .catch(() => { if (!signal || signal.active) setRiders([]); });
-  }, []);
+  }, [storeId]);
 
   // Load candidates each time the drawer opens; reset selection on close.
   React.useEffect(() => {
@@ -126,7 +128,7 @@ export function ReassignRiderDrawer({
       open={open}
       onOpenChange={onOpenChange}
       widthPx={DRAWER_WIDTH_PX.default}
-      title="Reassign Rider"
+      title={isReassignment ? "Reassign Rider" : "Assign Rider"}
       headerClassName="px-5 pt-[30px] pb-[9px]"
       footerClassName="px-5 py-6"
       contentClassName="px-5 py-6"
@@ -147,7 +149,9 @@ export function ReassignRiderDrawer({
             onClick={handleConfirm}
             disabled={!selectedId || submitting}
           >
-            {submitting ? "Assigning…" : "Assign"}
+            {submitting
+              ? isReassignment ? "Reassigning…" : "Assigning…"
+              : isReassignment ? "Reassign" : "Assign"}
           </Button>
         </div>
       }
@@ -155,16 +159,28 @@ export function ReassignRiderDrawer({
       {/* VISUAL-QA (fix F): body is a single labeled "Rider" field with a Select
           dropdown of eligible riders (screenshot beats spec — the spec's radio
           card list reading of frame 566:32950 was corrected by visual QA). */}
-      {riders === null ? (
-        // OQ-5: loading state not designed.
-        <p className="py-6 text-center text-[13px] text-text-grey">Loading riders…</p>
-      ) : riders.length === 0 ? (
-        // OQ-5: empty state not designed.
-        <p className="py-6 text-center text-[13px] text-text-grey">
-          No eligible riders available.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6">
+        {/* §5.3: the order is shown read-only, pre-filled. */}
+        {contextLabel && (
+          <div className="flex flex-col gap-1">
+            <Label className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
+              Order
+            </Label>
+            <div className="flex h-9 items-center rounded-[6px] border border-grey-200 bg-grey-50 px-3 text-[12px] font-bold leading-[16px] text-black">
+              {contextLabel}
+            </div>
+          </div>
+        )}
+
+        {riders === null ? (
+          // OQ-5: loading state not designed.
+          <p className="py-6 text-center text-[13px] text-text-grey">Loading riders…</p>
+        ) : riders.length === 0 ? (
+          // OQ-5: empty state not designed.
+          <p className="py-6 text-center text-[13px] text-text-grey">
+            No eligible riders available.
+          </p>
+        ) : (
           <div className="flex flex-col gap-1">
             <Label
               htmlFor="reassign-rider-select"
@@ -190,14 +206,17 @@ export function ReassignRiderDrawer({
                     value={rider.id}
                     className="h-[33px] rounded-none px-2 text-[14px] text-black focus:bg-grey-100 data-[state=checked]:bg-grey-100 [&>span:first-child]:hidden"
                   >
+                    {/* PRD: [Name] · phone · Idle [X min] (list already idle-sorted). */}
                     {rider.name}
+                    {rider.phone ? ` · ${rider.phone}` : ""}
+                    {` · Idle ${rider.idleSinceDisplay}`}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </SideDrawer>
   );
 }

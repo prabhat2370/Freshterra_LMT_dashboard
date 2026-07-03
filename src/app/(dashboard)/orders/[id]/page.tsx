@@ -297,6 +297,9 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
             orderId={order.shipmentId ?? order.id}
             riderName={order.rider?.name ?? null}
             invoice={invoice}
+            storeId={order.storeId}
+            contextLabel={order.deliveryNote ?? order.id}
+            status={order.status}
           />
 
           {/* Order Timeline (§5.2: vertical dots, filled = done, last hollow =

@@ -46,6 +46,12 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { type RawStoreListItem } from "@/lib/api/adapters";
+import {
   Dialog,
   DialogContent,
   DialogFooter,
@@ -61,6 +67,10 @@ export interface SettingsViewProps {
   initialSettings: DispatchSettings;
   /** lm_store_manager | lm_ops_admin may edit; other roles get a read-only view. */
   canEdit?: boolean;
+  /** Stores for the navbar store switcher (same store filter as Deliveries/Riders). */
+  storeList?: RawStoreListItem[];
+  /** The store the settings are scoped to (navbar switcher → ?storeId=). */
+  activeStoreId?: string;
 }
 
 /** Brand-green pill styling for ui/Switch (default is neutral-black). §5.7. */
@@ -164,7 +174,7 @@ function Section({ title, enabled, onToggle, switchId, disabled, children }: Sec
   );
 }
 
-export function SettingsView({ initialSettings, canEdit = true }: SettingsViewProps) {
+export function SettingsView({ initialSettings, canEdit = true, storeList = [], activeStoreId = "" }: SettingsViewProps) {
   const router = useRouter();
   const [settings, setSettings] = React.useState<DispatchSettings>(initialSettings);
   const [saving, setSaving] = React.useState(false);
@@ -241,13 +251,21 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
     if (href) router.push(href);
   };
 
+  // Store switch + logout navigate via router.push, which the anchor-click discard
+  // guard can't intercept — so route them through the same unsaved-changes dialog.
+  const navigateGuarded = (href: string) => {
+    if (href === window.location.pathname + window.location.search) return;
+    if (dirty) setPendingHref(href);
+    else router.push(href);
+  };
+
   const update = <K extends keyof DispatchSettings>(key: K, value: DispatchSettings[K]) =>
     setSettings((prev) => ({ ...prev, [key]: value }));
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await saveDispatchSettingsAction(settings);
+      const res = await saveDispatchSettingsAction(settings, activeStoreId || undefined);
       if (!res.ok) {
         toast.error(res.message || "Couldn't save settings. Please try again.");
         return;
@@ -281,8 +299,41 @@ export function SettingsView({ initialSettings, canEdit = true }: SettingsViewPr
 
   return (
     <>
-      {/* §5.7 region 2: detail TopBar — title only, back only (no right controls). */}
-      <TopBar variant="detail" title="Settings" backHref="/dashboard" />
+      {/* §5.7 region 2: detail TopBar — back + title, plus the shared store switcher
+          (Settings is store-scoped via ?storeId=) and logout, matching the board. */}
+      <TopBar
+        variant="detail"
+        title="Settings"
+        backHref="/dashboard"
+        location={(() => {
+          const active = storeList.find((s) => s.store_id === activeStoreId);
+          if (!active) return undefined;
+          const chipLabel = [active.name, active.address_line, active.city, active.pincode]
+            .filter(Boolean).join(", ");
+          return {
+            address: chipLabel,
+            dropdownContent: storeList.length <= 1 ? null : (
+              <>
+                <DropdownMenuLabel className="text-xs text-text-grey">Select Store</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {storeList.map((s) => {
+                  const label = [s.name, s.address_line, s.city].filter(Boolean).join(", ");
+                  return (
+                    <DropdownMenuItem
+                      key={s.store_id}
+                      onSelect={() => navigateGuarded(`/settings?storeId=${encodeURIComponent(s.store_id)}`)}
+                      className={s.store_id === activeStoreId ? "font-medium text-brand-600" : ""}
+                    >
+                      {label}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </>
+            ),
+          };
+        })()}
+        onLogout={() => navigateGuarded("/signin?logout=1")}
+      />
 
       {/* VISUAL-QA (ST-03): Settings frame bg is #f8f8f8 (grey-75) — this screen
           intentionally differs from the other screens' #f3f4f6 page bg. */}

@@ -13,7 +13,7 @@
 
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { fetchDispatchSettings } from "@/lib/services";
+import { fetchDispatchSettings, fetchStoreList, getDefaultStoreId } from "@/lib/services";
 import { SettingsView } from "./settings-view";
 import { ACCESS_KEY } from "@/lib/auth/session";
 
@@ -30,7 +30,12 @@ function roleFromToken(token: string): string | null {
   }
 }
 
-export default async function SettingsPage() {
+interface SettingsPageProps {
+  // Next.js 16 App Router: searchParams is a Promise.
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function SettingsPage({ searchParams }: SettingsPageProps) {
   const jar = await cookies();
   const token = jar.get(ACCESS_KEY)?.value;
   const role = token ? roleFromToken(token) : null;
@@ -44,9 +49,33 @@ export default async function SettingsPage() {
   // (was: hard redirect to /dashboard for everyone but manager/admin).
   const canEdit = role === "lm_store_manager" || role === "lm_ops_admin";
 
-  // §5.7: load via fetchDispatchSettings (GET /api/settings). Server-fetched so
-  // the client view hydrates with real initial values (and a clean dirty state).
-  const settings = await fetchDispatchSettings();
+  const sp = await searchParams;
+  const storeId = (Array.isArray(sp.storeId) ? sp.storeId[0] : sp.storeId) ?? "";
 
-  return <SettingsView initialSettings={settings} canEdit={canEdit} />;
+  // Full parity with Deliveries/Riders: the navbar store switcher scopes the
+  // settings via ?storeId=. Normalize a fresh load with no ?storeId= to a concrete
+  // store so the chip and the settings read/write agree (backend-gaps #2).
+  if (!storeId) {
+    const defaultStore = await getDefaultStoreId();
+    if (defaultStore) redirect(`/settings?storeId=${encodeURIComponent(defaultStore)}`);
+  }
+
+  // §5.7: load via fetchDispatchSettings (GET /api/settings), scoped to the selected
+  // store. Server-fetched so the client view hydrates with real initial values.
+  const [settings, stores] = await Promise.all([
+    fetchDispatchSettings(storeId || undefined),
+    fetchStoreList().catch(() => []),
+  ]);
+
+  return (
+    <SettingsView
+      // Remount per store so the edit state re-initialises from the new store's
+      // settings on a store switch (useState ignores changed props otherwise).
+      key={storeId}
+      initialSettings={settings}
+      canEdit={canEdit}
+      storeList={stores}
+      activeStoreId={storeId}
+    />
+  );
 }

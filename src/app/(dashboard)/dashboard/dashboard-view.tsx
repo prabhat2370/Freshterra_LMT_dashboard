@@ -73,6 +73,10 @@ const STATUS_FILTER_OPTIONS: OrderStatus[] = [
   "Delivery Attempted", "Delivered", "RTO", "Pickup Completed",
 ];
 
+// PRD Epic 12: assign/reassign is only valid pre-dispatch — Ready (→ Assign) and
+// Assigned (→ Reassign). The row Action menu is hidden for any other lifecycle state.
+const ASSIGNABLE_STATUSES: readonly OrderStatus[] = ["Ready", "Assigned"];
+
 interface DashboardViewProps {
   filters:           OrderFilters;           // parsed from the URL by the server page
   riderTab:          RiderShiftTab;           // rider panel tab (URL-driven)
@@ -129,10 +133,14 @@ export function DashboardView({
   // ── Role gating (client session) ───────────────────────────────────────────
   const [canToggleAutoAssign, setCanToggleAutoAssign] = useState(false);
   const [autoAssignReadOnly,  setAutoAssignReadOnly]  = useState(false);
+  // PRD role gating: Dispatcher + Store Manager + Ops Admin may assign/reassign a
+  // rider; Operations Manager + Support Viewer are view-only (no Action menu).
+  const [canAssignRider, setCanAssignRider] = useState(false);
   useEffect(() => {
     const r = loadSession()?.role;
     setCanToggleAutoAssign(r === "lm_store_manager" || r === "lm_ops_admin");
     setAutoAssignReadOnly(r === "lm_dispatcher");
+    setCanAssignRider(r === "lm_dispatcher" || r === "lm_store_manager" || r === "lm_ops_admin");
   }, []);
 
   // ── Auto-assign toggle (mutation → router.refresh) ─────────────────────────
@@ -310,7 +318,10 @@ export function DashboardView({
     },
 
     { id: "action", header: "Action", width: "91px", align: "center",
-      cell: (o) => (
+      // The Action menu is shown for roles that may act (view-only roles get none);
+      // the Assign/Reassign item is DISABLED when the order's lifecycle no longer
+      // allows (re)assignment (only Ready → Assign, Assigned → Reassign; §5.2/§5.3).
+      cell: (o) => canAssignRider ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
@@ -324,6 +335,7 @@ export function DashboardView({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
             <DropdownMenuItem
+              disabled={!ASSIGNABLE_STATUSES.includes(o.status)}
               onSelect={() => setReassignOrder({
                 id: o.shipmentId ?? o.id,
                 contextLabel: o.deliveryNote ?? `#${(o.shipmentId ?? o.id).slice(-4).toUpperCase()}`,
@@ -334,7 +346,7 @@ export function DashboardView({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      ),
+      ) : null,
     },
   ];
 
@@ -708,6 +720,7 @@ export function DashboardView({
         open={!!reassignOrder}
         onOpenChange={(open) => { if (!open) setReassignOrder(null); }}
         contextLabel={reassignOrder?.contextLabel}
+        storeId={activeStoreId || undefined}
         isReassignment={reassignOrder?.isReassignment ?? false}
         onReassigned={async (rider) => {
           if (!reassignOrder) return;

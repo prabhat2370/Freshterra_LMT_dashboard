@@ -15,7 +15,17 @@ import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-dra
 import { type OrderInvoice } from "@/lib/services";
 import { reassignOrderRiderAction } from "@/lib/server-actions";
 import { ApiError } from "@/lib/api/client";
-import type { EligibleRider } from "@/types/dashboard";
+import { loadSession, type StaffRole } from "@/lib/auth/session";
+import type { EligibleRider, OrderStatus } from "@/types/dashboard";
+
+// PRD Epic 12: the assign/reassign CTA is offered only pre-dispatch — Ready
+// (unassigned → Assign) and Assigned (→ Reassign). Once the order is picked / in
+// transit / delivered / RTO, reassignment is no longer valid, so the CTA is hidden.
+const ASSIGNABLE_STATUSES: readonly OrderStatus[] = ["Ready", "Assigned"];
+
+// PRD role gating: Dispatcher + Store Manager + Ops Admin may act; Operations
+// Manager + Support Viewer are view-only (no CTAs).
+const ASSIGN_ROLES: readonly StaffRole[] = ["lm_dispatcher", "lm_store_manager", "lm_ops_admin"];
 
 // O3 — human-readable copy for non-READY invoice statuses.
 const INVOICE_STATUS_MSG: Record<string, string> = {
@@ -31,9 +41,22 @@ export interface OrderActionsProps {
   riderName: string | null;
   /** Invoice availability, probed SERVER-side and passed in (O3). null → unavailable. */
   invoice: OrderInvoice | null;
+  /** The order's store — scopes the assign drawer's eligible-riders list (§5.3). */
+  storeId?: string;
+  /** Human label for the order shown read-only in the drawer (DN / order id). */
+  contextLabel?: string;
+  /** Order lifecycle status — gates whether the assign/reassign CTA is shown (§5.2). */
+  status: OrderStatus;
 }
 
-export function OrderActions({ orderId, riderName, invoice }: OrderActionsProps) {
+export function OrderActions({ orderId, riderName, invoice, storeId, contextLabel, status }: OrderActionsProps) {
+  // Show the assign/reassign CTA only when the lifecycle allows it AND the role may act.
+  const lifecycleAllows = ASSIGNABLE_STATUSES.includes(status);
+  const [canAssignRole, setCanAssignRole] = React.useState(false);
+  React.useEffect(() => {
+    const r = loadSession()?.role;
+    setCanAssignRole(!!r && ASSIGN_ROLES.includes(r));
+  }, []);
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   // Track the rider chosen in the drawer so the card reflects the reassignment
@@ -73,19 +96,27 @@ export function OrderActions({ orderId, riderName, invoice }: OrderActionsProps)
       {/* VISUAL-QA (fix E): design shows an "Actions" heading on this card. */}
       <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">Actions</h2>
       <div className="flex flex-col gap-2">
-        {/* Reassign / Assign — filled, 40px, 6px radius */}
-        <Button
-          type="button"
-          className="h-[40px] w-full rounded-[6px] bg-brand-500 px-4 py-3 text-[14px] font-semibold text-white hover:bg-brand-400"
-          aria-label={assignedTo ? "Reassign order" : "Assign order"}
-          onClick={() => setDrawerOpen(true)}
-        >
-          {assignedTo ? "Reassign Rider" : "Assign Rider"}
-        </Button>
-        {assignedTo && assignedTo !== riderName && (
-          <p className="text-xs text-text-secondary" role="status">
-            Reassigned to {assignedTo}
-          </p>
+        {/* Reassign / Assign — filled, 40px, 6px radius. Rendered for roles that may
+            act (view-only roles get no CTA); DISABLED when the order's lifecycle no
+            longer allows (re)assignment (only Ready → Assign, Assigned → Reassign; §5.2). */}
+        {canAssignRole && (
+          <>
+            <Button
+              type="button"
+              disabled={!lifecycleAllows}
+              title={!lifecycleAllows ? "Reassignment isn't available for this order's current status." : undefined}
+              className="h-[40px] w-full rounded-[6px] bg-brand-500 px-4 py-3 text-[14px] font-semibold text-white hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-brand-500"
+              aria-label={assignedTo ? "Reassign order" : "Assign order"}
+              onClick={() => setDrawerOpen(true)}
+            >
+              {assignedTo ? "Reassign Rider" : "Assign Rider"}
+            </Button>
+            {assignedTo && assignedTo !== riderName && (
+              <p className="text-xs text-text-secondary" role="status">
+                Reassigned to {assignedTo}
+              </p>
+            )}
+          </>
         )}
 
         {/* Download Invoice — outline, 40px, 6px radius, 1.5px border. Disabled
@@ -104,7 +135,8 @@ export function OrderActions({ orderId, riderName, invoice }: OrderActionsProps)
       <ReassignRiderDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
-        contextLabel={orderId}
+        contextLabel={contextLabel ?? orderId}
+        storeId={storeId}
         onReassigned={handleReassigned}
         isReassignment={assignedTo !== null}
       />
