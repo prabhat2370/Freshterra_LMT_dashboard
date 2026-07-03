@@ -91,7 +91,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
         {/* ── LEFT COLUMN ─────────────────────────────────────────────────── */}
         <div className="flex min-w-0 flex-col gap-4">
           {/* Customer Details (§5.2: Name / Number / Location — 3 cols, 289.22px each, 16px gap). */}
-          <Card className="h-[113px] rounded-[length:var(--radius-panel)] p-4 pb-8 shadow-none">
+          <Card className="min-h-[113px] rounded-[length:var(--radius-panel)] p-4 pb-8 shadow-none">
             <h2 className="mb-3 text-[14px] font-bold leading-[16px] tracking-[0%] text-black">
               Customer Details
             </h2>
@@ -114,7 +114,7 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                         : undefined,
                 },
               ].map(({ label, value, href }) => (
-                <div key={label} className="min-w-0 shrink-0" style={{ width: "289.22px" }}>
+                <div key={label} className="min-w-0 flex-1">
                   <dt className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">{label}</dt>
                   <dd className="mt-1 break-words text-[12px] font-bold leading-[16px] tracking-[0%] text-black">
                     {href ? (
@@ -340,6 +340,9 @@ function OrderTimeline({ order }: { order: Order }) {
   // For a returned (RTO) order the final milestone is "Order Returned", not a
   // future "Expected Delivery" — the order was never delivered.
   const isReturned = order.status === "RTO" || order.status === "RTO Complete";
+  // A delivered order has no future step — its "Delivered" event already ends the
+  // timeline, so we don't append a hollow "Expected Delivery" after it.
+  const isDelivered = order.status === "Delivered";
   return (
     <ol className="relative" role="list">
       {order.timeline.map((evt, i) => {
@@ -359,21 +362,24 @@ function OrderTimeline({ order }: { order: Order }) {
         );
       })}
 
-      {/* Trailing step (§5.2). Forward orders show the future "Expected Delivery"
-          (hollow dot + ETA). A returned (RTO) order instead shows "Order Returned"
-          as the final outcome — no future delivery / ETA. */}
-      <li className="flex gap-3">
-        <span
-          className="mt-1 h-3 w-3 shrink-0 rounded-full border-2 border-grey-200 bg-background"
-          aria-hidden="true"
-        />
-        <div className="min-w-0 -mt-0.5">
-          <p className="text-sm font-medium text-text-secondary">
-            {isReturned ? "Order Returned" : "Expected Delivery"}
-          </p>
-          {!isReturned && <p className="text-xs text-text-grey">{order.eta}</p>}
-        </div>
-      </li>
+      {/* Trailing step (§5.2). In-progress forward orders show the future
+          "Expected Delivery" (hollow dot + ETA); a returned (RTO) order shows
+          "Order Returned" as the final outcome. A DELIVERED order shows nothing
+          extra — "Delivered" is already the last event. */}
+      {!isDelivered && (
+        <li className="flex gap-3">
+          <span
+            className="mt-1 h-3 w-3 shrink-0 rounded-full border-2 border-grey-200 bg-background"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 -mt-0.5">
+            <p className="text-sm font-medium text-text-secondary">
+              {isReturned ? "Order Returned" : "Expected Delivery"}
+            </p>
+            {!isReturned && <p className="text-xs text-text-grey">{order.eta}</p>}
+          </div>
+        </li>
+      )}
     </ol>
   );
 }

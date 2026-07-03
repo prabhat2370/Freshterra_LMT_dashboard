@@ -38,7 +38,6 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
 } from "@/components/ui/select";
 import { FilterTextInput, FilterSelect, FilterDateInput } from "@/app/(dashboard)/riders/roster-filters";
 import { RosterPagination } from "@/app/(dashboard)/riders/roster-pagination";
@@ -101,6 +100,14 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
   const router = useRouter();
   // Stores for the "Change Home store" dropdown — fetched SERVER-side (passed in).
   const [selectedStore, setSelectedStore] = React.useState("");
+  // The store shown in the Home Store field — defaults to the rider's current
+  // (home) store; updated to the newly-picked store after a successful "for today"
+  // change so the field reflects today's store. Client-side only: the read
+  // endpoints return the permanent home store, so this reverts on a full reload
+  // until the backend surfaces the active day-assignment (see backend-gaps).
+  const [displayStoreId, setDisplayStoreId] = React.useState<string>(
+    () => rider.homeStoreId ?? rider.homeStore ?? "",
+  );
   const [changingStore, setChangingStore] = React.useState(false);
   // ✅ RP5/RP6 — Management "Download" exports the ACTIVE tab as CSV (Orders →
   // shipments report, Attendance → attendance report).
@@ -123,10 +130,12 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
   };
 
   const hasActiveOrder = rider.currentOrders.some((o) => ACTIVE_ORDER_STATUSES.has(o.status));
-  // Active stores the rider can switch TO (current home store excluded — PRD).
-  // Match on the home store CODE (homeStore is now the display NAME).
-  const homeStoreId = rider.homeStoreId ?? rider.homeStore;
-  const storeOptions = stores.filter((s) => s.active && s.store_id !== homeStoreId);
+  // The store currently shown in the field: a pending pick, else the effective
+  // store (home by default; today's pick after a successful change).
+  const effectiveStoreId = selectedStore || displayStoreId;
+  const storeName = (code: string) => stores.find((s) => s.store_id === code)?.name ?? code;
+  // Active stores the rider can switch TO — the one already in the field is excluded.
+  const storeOptions = stores.filter((s) => s.active && s.store_id !== effectiveStoreId);
   const handleChangeStore = async () => {
     if (!selectedStore) return;
     setChangingStore(true);
@@ -134,6 +143,7 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
       const res = await assignRiderToStoreAction(rider.uuid ?? rider.id, selectedStore); // no valid_until → today only
       if (!res.ok) { toast.error(res.message || "Couldn't change home store."); return; }
       toast.success("Home store changed for today.");
+      setDisplayStoreId(selectedStore); // reflect today's store in the field
       setSelectedStore("");
       router.refresh();
     } catch {
@@ -547,12 +557,16 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
                   <span className="text-[14px] font-medium leading-[16px] text-black">
                     Home Store:
                   </span>
-                  <Select value={selectedStore} onValueChange={setSelectedStore} disabled={hasActiveOrder}>
+                  <Select value={effectiveStoreId || undefined} onValueChange={setSelectedStore} disabled={hasActiveOrder}>
                     <SelectTrigger
                       className="h-10 w-full text-[14px]"
                       title={hasActiveOrder ? "Cannot change store while rider has active orders." : undefined}
                     >
-                      <SelectValue placeholder="Select home store" />
+                      {/* Show the rider's current store in the field (not a placeholder);
+                          after a "for today" change it shows the newly-selected store. */}
+                      <span className={effectiveStoreId ? "text-black" : "text-text-grey"}>
+                        {effectiveStoreId ? storeName(effectiveStoreId) : "Select home store"}
+                      </span>
                     </SelectTrigger>
                     <SelectContent>
                       {storeOptions.map((s) => (

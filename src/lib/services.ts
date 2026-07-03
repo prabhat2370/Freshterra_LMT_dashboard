@@ -13,6 +13,7 @@
 // — they no longer fall back to mock.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { redirect } from "next/navigation";
 import { apiRequest, buildQuery, ApiError, fetchBlob } from "@/lib/api/client";
 import { ENDPOINTS } from "@/lib/api/endpoints";
 import {
@@ -462,6 +463,20 @@ export async function fetchRiderOptions(): Promise<{ id: string; name: string }[
 
 // ─── Order details + logs (§4.3 / §5.6) ──────────────────────────────────────
 
+/**
+ * Server-only: an expired/invalid access token surfaces as a 401 ApiError during
+ * SSR (server components can't refresh tokens the way the client API layer does).
+ * Turn it into a graceful sign-in redirect instead of an unhandled error overlay /
+ * error boundary. Call inside a catch BEFORE other handling; it throws
+ * NEXT_REDIRECT (never returns) on a 401, otherwise returns so the caller keeps
+ * its own error handling.
+ */
+function redirectOnAuthError(e: unknown): void {
+  if (e instanceof ApiError && e.status === 401) {
+    redirect("/signin?reason=expired");
+  }
+}
+
 /** Order detail (B2) — GET /admin-dispatch/shipments/:id (unified BFF aggregate:
  *  last-mile timeline + order-service items/totals/rider). `id` is the SHIPMENT
  *  id (= fulfillment id), NOT the display order code — the board routes by
@@ -505,6 +520,7 @@ export async function fetchOrderById(id: string): Promise<Order | null> {
     }
     return order;
   } catch (e) {
+    redirectOnAuthError(e); // 401 (expired/invalid token) → graceful /signin redirect
     if (e instanceof ApiError && (e.code === "NOT_FOUND" || e.code === "SHIPMENT_NOT_FOUND" || e.status === 404)) {
       return null;
     }
@@ -912,7 +928,7 @@ export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> 
     // a real 404/403) propagates. Keeps the profile renderable during staging
     // hiccups instead of erroring the whole page.
     const transient = e instanceof ApiError && (e.status >= 500 || e.status === 0);
-    if (!transient) throw e;
+    if (!transient) { redirectOnAuthError(e); throw e; } // 401 → graceful /signin redirect
     try {
       const listRaw = await apiRequest<RawRidersPage>(ENDPOINTS.riders);
       const match = (listRaw.items ?? []).find(
@@ -929,7 +945,7 @@ export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> 
   // so a failure must not sink the profile.
   try {
     const att = await apiRequest<RawAttendance>(ENDPOINTS.riderAttendance(id));
-    detail = { ...detail, ...adaptAttendance(att, detail.status) };
+    detail = { ...detail, ...adaptAttendance(att) };
   } catch { /* leave attendance placeholders */ }
 
   // Order history (§5.5 Management → Orders) — GET /riders/:id/shipments.

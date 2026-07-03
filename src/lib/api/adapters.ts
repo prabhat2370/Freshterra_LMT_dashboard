@@ -719,9 +719,10 @@ function resolveDelayMinutes(raw: RawShipmentDetail): number {
 }
 
 function resolveEta(raw: RawShipmentDetail, eddText: string | null | undefined): string {
-  // If backend gives a recalculated or original promise ETA, format it as a time.
+  // If backend gives a recalculated or original promise ETA, format it as a
+  // date+time (PRD ETA is "HH:MM DD/MM/YYYY" — the date must show, not just time).
   const isoEta = raw.updated_promise_eta ?? raw.original_promise_eta;
-  if (isoEta) return fmtTime(isoEta);
+  if (isoEta) return fmtDateTime(isoEta);
   return eddText ?? "";
 }
 
@@ -806,7 +807,7 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
     isReturn:        raw.is_return === true
                   || (raw.state ?? "").toUpperCase() === "RTO"
                   || RETURN_STATES.has((raw.state ?? "").toUpperCase()),
-    eta:             resolveEta(raw, o?.edd_text ?? (raw.sla_end_at ? fmtTime(raw.sla_end_at) : null)),
+    eta:             resolveEta(raw, o?.edd_text ?? (raw.sla_end_at ? fmtDateTime(raw.sla_end_at) : null)),
     delayMinutes:    resolveDelayMinutes(raw),
     orderValue,
     totalWeight,
@@ -1225,7 +1226,6 @@ function adaptAttendanceSession(s: RawAttendanceSession): RiderAttendanceRecord 
  */
 export function adaptAttendance(
   raw: RawAttendance,
-  status: RiderDetail["status"],
 ): Pick<RiderDetail, "attendanceHistory" | "todayAttendance"> {
   const sessions = [...(raw.sessions ?? [])].sort(
     (a, b) => new Date(b.login_at).getTime() - new Date(a.login_at).getTime(),
@@ -1257,7 +1257,10 @@ export function adaptAttendance(
       checkIn:     hasToday && firstLogin ? fmtTime(firstLogin) : "—",
       checkOut:    lastLogout ? fmtTime(lastLogout) : "—",
       hoursWorked: hasToday && totalMinutes > 0 ? fmtDuration(totalMinutes) : "—",
-      status,
+      // Attendance-based status: "Present" (Active) when the rider has ≥1 session
+      // today, else "Not Present" — NOT the live presence status (which could show
+      // "Present" with an empty check-in/out).
+      status: hasToday ? "Active" : "Not Present",
     },
   };
 }
