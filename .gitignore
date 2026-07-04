@@ -39,3 +39,9 @@ next-env.d.ts
 
 # local-only backend gap notes (not shipped in repo)
 docs/backend-gaps.md
+
+# local-only screenshots & scratch notes (not shipped)
+/*.png
+.env.staging
+riders-filterrow.md
+settings-validation.md
