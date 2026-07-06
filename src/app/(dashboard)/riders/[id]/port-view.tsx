@@ -387,22 +387,16 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
             <h2 className="mb-3 text-sm font-bold leading-4 text-black">
               Rider profile
             </h2>
+            {/* Client feedback: show only Name, Number, Home Store & Registration.
+                The vehicle/identity/bank fields (Type, Brand, PAN, Aadhar, DL, bank)
+                were removed — most are backend "—" on stage anyway (see backend-gaps). */}
             <InfoFieldGrid
               fields={[
                 { label: "Name", value: rider.name },
                 { label: "Number", value: rider.phone },
                 { label: "Home Store", value: rider.homeStore },
-                { label: "Type", value: rider.vehicleType },
                 { label: "Registration", value: rider.registration },
-                { label: "Brand", value: rider.brand },
-                { label: "PAN", value: rider.pan },
-                { label: "Aadhar", value: rider.aadhar },
-                { label: "Driving License", value: rider.drivingLicense },
-                { label: "Account Holder", value: rider.accountHolder },
-                { label: "Account Number", value: rider.accountNumber },
-                { label: "IFSC Code", value: rider.ifscCode },
               ]}
-              rowBreakAt={[6, 7, 8, 9, 10, 11]}
             />
           </Card>
 
@@ -663,7 +657,8 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
 
 /**
  * InfoFieldGrid (§3, used by §5.2/§5.5): small grey label over bold value.
- * 3-col on desktop per §5.5 (12 fields = 3 × 4). Semantic <dl> (a11y).
+ * 4-col on desktop — the Rider profile now shows Name · Number · Home Store ·
+ * Registration on a single evenly-divided row. Semantic <dl> (a11y).
  */
 function InfoFieldGrid({
   fields,
@@ -673,7 +668,7 @@ function InfoFieldGrid({
   rowBreakAt?: number[];
 }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 pb-[17px] sm:grid-cols-2 lg:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
       {fields.map(({ label, value }, i) => (
         <div key={label} className={cn("min-w-0", rowBreakAt?.includes(i) && "mt-[17px]")}>
           {/* VISUAL-QA (PV-09): Rider-profile field labels are BLACK (the

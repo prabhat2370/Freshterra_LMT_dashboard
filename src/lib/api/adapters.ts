@@ -899,12 +899,10 @@ export function adaptRiderStats(
 }
 
 export function adaptRiderRow(raw: RawRider): RiderRow {
-  // R1 — punch times come from the rider's LATEST attendance session; show them
-  // only when that session started TODAY (IST). A days-old session would otherwise
-  // render as if it were today's attendance (the roster isn't day-scoped — see
-  // backend-gaps). punch_out null on a today session = still punched in.
-  const todayIST = new Date().toLocaleDateString("en-CA", { timeZone: IST });
-  const punchedInToday = !!raw.punch_in && istDay(raw.punch_in) === todayIST;
+  // R1 — "Last Punch In / Last Punch Out" columns: the rider's LATEST attendance
+  // session punch times, shown whenever present (NOT day-scoped) so the column
+  // reflects the rider's last punch even if it wasn't today. A null punch_out means
+  // the last session is still open (punched in, not yet out) → "—".
   return {
     // ✅ VERIFIED: support-context keys on the uuid (rider_code → 500), and the
     // roster renders the rider's NAME as the link (id is never shown), so id =
@@ -921,8 +919,8 @@ export function adaptRiderRow(raw: RawRider): RiderRow {
     lastPresentDay: raw.last_location_at ? istDay(raw.last_location_at) : "",
     kycStatus:     mapStatus(KYC_STATUS_MAP, raw.kyc_status, "Pending"),
     currentStatus: mapStatus(PRESENCE_STATUS_MAP, raw.status, "Not Present"),
-    punchIn:       punchedInToday ? fmtTime(raw.punch_in) : "—",
-    punchOut:      punchedInToday && raw.punch_out ? fmtTime(raw.punch_out) : "—",
+    punchIn:       raw.punch_in ? fmtTime(raw.punch_in) : "—",
+    punchOut:      raw.punch_out ? fmtTime(raw.punch_out) : "—",
   };
 }
 

@@ -67,6 +67,7 @@ import {
 import { type RawStoreListItem } from "@/lib/api/adapters";
 import { setSelectedStore } from "@/lib/selected-store";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
+import { FilterSelect } from "@/app/(dashboard)/riders/roster-filters";
 
 // Status options for the "Select Status" filter — derived from the canonical
 // OrderStatus values that actually appear in the dataset.
@@ -367,55 +368,43 @@ export function DashboardView({
     <FilterInput key="address"   value={addressInput} onChange={setAddressInput} onEnter={() => setFilter("address", addressInput.trim())} placeholder="Search Delivery Address" icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
     <DateFilter key="etaDate" value={filters.etaDate} onChange={(v) => setFilter("etaDate", v)} ariaLabel="Filter by SLA End date" />,
     <RiderCombobox key="rider" value={filters.rider} onChange={(id) => setFilter("rider", id)} options={riderOptions} />,
-    <div key="status" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
-      <select
-        value={filters.status}
-        onChange={(e) => setFilter("status", e.target.value)}
-        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.status ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
-      >
-        <option value="">Select Status</option>
-        {STATUS_FILTER_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-      </select>
-      <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
-    </div>,
-    <div key="orderClass" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
-      <select
-        value={filters.orderClass}
-        onChange={(e) => setFilter("orderClass", e.target.value)}
-        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.orderClass ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
-      >
-        <option value="">Select Class</option>
-        <option value="Ambient">Ambient</option>
-        <option value="Frozen">Frozen</option>
-        <option value="Chilled">Chilled</option>
-      </select>
-      <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
-    </div>,
-    <div key="paymentMode" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
-      <select
-        value={filters.paymentSearch}
-        onChange={(e) => setFilter("paymentSearch", e.target.value)}
-        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.paymentSearch ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
-      >
-        <option value="">Select Payment</option>
-        <option value="COD">COD</option>
-        <option value="Prepaid">Prepaid</option>
-      </select>
-      <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
-    </div>,
-    <div key="timelineStatus" className="flex items-center gap-1.5 border-b border-text-grey pb-1">
-      <select
-        value={filters.timelineStatus}
-        onChange={(e) => setFilter("timelineStatus", e.target.value)}
-        className={`w-full appearance-none bg-transparent text-xs leading-[140%] focus:outline-none ${filters.timelineStatus ? "font-medium text-text-secondary" : "font-normal text-text-grey"}`}
-      >
-        <option value="">Select Timelines</option>
-        <option value="On Time">On Track</option>
-        <option value="At Risk">At Risk</option>
-        <option value="Breach">Delayed</option>
-      </select>
-      <ChevronDown className="h-[13px] w-[13px] shrink-0 text-text-grey" />
-    </div>,
+    <FilterSelect
+      key="status"
+      value={filters.status}
+      onChange={(v) => setFilter("status", v)}
+      placeholder="Select Status"
+      ariaLabel="Filter by status"
+      options={[...STATUS_FILTER_OPTIONS]}
+    />,
+    <FilterSelect
+      key="orderClass"
+      value={filters.orderClass}
+      onChange={(v) => setFilter("orderClass", v)}
+      placeholder="Select Class"
+      ariaLabel="Filter by dispatch class"
+      options={["Ambient", "Frozen", "Chilled"]}
+    />,
+    <FilterSelect
+      key="paymentMode"
+      value={filters.paymentSearch}
+      onChange={(v) => setFilter("paymentSearch", v)}
+      placeholder="Select Payment"
+      ariaLabel="Filter by payment mode"
+      options={["COD", "Prepaid"]}
+    />,
+    <FilterSelect
+      key="timelineStatus"
+      value={filters.timelineStatus}
+      onChange={(v) => setFilter("timelineStatus", v)}
+      placeholder="Select Timelines"
+      ariaLabel="Filter by timelines"
+      // Display labels differ from the API values sent (On Track→On Time, Delayed→Breach).
+      options={[
+        { label: "On Track", value: "On Time" },
+        { label: "At Risk", value: "At Risk" },
+        { label: "Delayed", value: "Breach" },
+      ]}
+    />,
     null,
   ];
 
@@ -424,7 +413,7 @@ export function DashboardView({
     <>
       <TopBar
         variant="page"
-        title="Deliveries"
+        title="Dashboard"
         location={(() => {
           const active = storeList.find(s => s.store_id === activeStoreId);
           if (!active) return undefined;
@@ -471,7 +460,7 @@ export function DashboardView({
 
           {/* Deliveries header */}
           <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-0">
-            <span className="text-base font-bold leading-5 text-black">Deliveries</span>
+            <span className="text-base font-bold leading-5 text-black">Dashboard</span>
             <div className="flex items-center gap-2">
               <button
                 aria-label="Download"

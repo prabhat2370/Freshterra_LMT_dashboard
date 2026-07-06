@@ -140,7 +140,7 @@ export function RidersClient({
   const columns: ColumnDef<RiderRow>[] = [
     {
       id: "rider",
-      header: "Rider",
+      header: "Rider Name",
       width: "218.4px",
       cell: (r) => (
         <a
@@ -160,7 +160,7 @@ export function RidersClient({
     },
     {
       id: "warehouse",
-      header: "Warehouse",
+      header: "Store",
       width: "218.4px",
       cell: (r) => <span className="text-xs font-normal leading-[140%] text-black">{storeNameById.get(r.warehouse) ?? r.warehouse}</span>,
     },
@@ -184,13 +184,13 @@ export function RidersClient({
     },
     {
       id: "punchIn",
-      header: "Punch In",
+      header: "Last Punch In",
       width: "193px",
       cell: (r) => <span className="text-[13px] text-text-secondary">{r.punchIn}</span>,
     },
     {
       id: "punchOut",
-      header: "Punch Out",
+      header: "Last Punch Out",
       width: "193px",
       cell: (r) => <span className="text-[13px] text-text-secondary">{r.punchOut}</span>,
     },
