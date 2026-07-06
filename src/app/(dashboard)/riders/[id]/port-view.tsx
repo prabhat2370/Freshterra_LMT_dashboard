@@ -39,10 +39,10 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui/select";
-import { FilterTextInput, FilterSelect, FilterDateInput } from "@/app/(dashboard)/riders/roster-filters";
+import { FilterTextInput, FilterSelect, FilterDateInput, type FilterSelectOption } from "@/app/(dashboard)/riders/roster-filters";
 import { RosterPagination } from "@/app/(dashboard)/riders/roster-pagination";
 import { UpdateAttendanceDrawer } from "@/app/(dashboard)/riders/update-attendance-drawer";
-import type { RiderDetail, RiderCurrentOrder, RiderAttendanceRecord } from "@/types/dashboard";
+import type { RiderDetail, RiderCurrentOrder, RiderAttendanceRecord, MonitoringStatus, OrderStatus } from "@/types/dashboard";
 import { cn, downloadBlob } from "@/lib/utils";
 import { loadSession } from "@/lib/auth/session";
 import { useRouter } from "next/navigation";
@@ -60,6 +60,26 @@ const ACTIVE_ORDER_STATUSES = new Set([
   "Assigned", "Picked", "Out for Delivery", "Reached Delivery",
   "Delivery in Progress", "Delivery Attempted",
 ]);
+
+// SLA/monitoring value → the Orders sub-table's display label (matches the
+// dashboard board: On Time→"On Track", Breach→"Delayed").
+const MONITORING_LABEL: Record<MonitoringStatus, string> = {
+  "On Time": "On Track",
+  "At Risk": "At Risk",
+  "Breach":  "Delayed",
+};
+
+// Full option lists for the Orders sub-table filter dropdowns — every selectable
+// status is offered regardless of what's on the current page (not derived from the
+// loaded rows). "Order Status" mirrors the dashboard board's canonical list.
+const ORDER_STATUS_FILTER_OPTIONS: OrderStatus[] = [
+  "To be Packed", "Ready", "Assigned", "Out for Delivery",
+  "Delivery Attempted", "Delivered", "RTO", "Pickup Completed",
+];
+// "Status" (SLA) filter — all three monitoring values, shown with display labels.
+const MONITORING_FILTER_OPTIONS: FilterSelectOption[] = (
+  ["On Time", "At Risk", "Breach"] as MonitoringStatus[]
+).map((s) => ({ label: MONITORING_LABEL[s], value: s }));
 
 type ManagementTab = "orders" | "attendance";
 
@@ -154,20 +174,22 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
   };
 
   // Orders sub-table filters. The order list is fetched whole (rider.currentOrders),
-  // so all four filters apply client-side (Delivery Note substring, Location/Status
-  // exact, Date by IST day). Any filter change resets to page 1.
+  // so all four filters apply client-side (Delivery Note substring, Order Status /
+  // Status exact, Date by IST day). Any filter change resets to page 1.
   const [orderFilters, setOrderFilters] = React.useState({
     note: "",
-    location: "",
+    orderStatus: "",
     date: "",
-    status: "",
+    monitoring: "",
   });
   const setOrderFilter = (key: keyof typeof orderFilters, value: string) => {
     setOrderFilters((prev) => ({ ...prev, [key]: value }));
     setOrderPage(1);
   };
-  const locationOptions = Array.from(new Set(rider.currentOrders.map((o) => o.location)));
-  const statusOptions = Array.from(new Set(rider.currentOrders.map((o) => o.status)));
+  // Both filter dropdowns list every selectable status (module-level canonical
+  // lists) rather than only the values present on the current page.
+  const orderStatusOptions = ORDER_STATUS_FILTER_OPTIONS;
+  const monitoringOptions = MONITORING_FILTER_OPTIONS;
 
   const filteredOrders = rider.currentOrders.filter((o) => {
     const note = orderFilters.note.trim().toLowerCase();
@@ -177,8 +199,9 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
       o.orderId.slice(-4).toLowerCase().includes(note.replace(/^#/, ""));
     return (
       noteHit &&
-      (!orderFilters.location || o.location === orderFilters.location) &&
-      (!orderFilters.status || o.status === orderFilters.status) &&
+      (!orderFilters.orderStatus || o.status === orderFilters.orderStatus) &&
+      (!orderFilters.monitoring ||
+        (o.monitoringKnown && o.monitoringStatus === orderFilters.monitoring)) &&
       (!orderFilters.date || o.dateDay === orderFilters.date)
     );
   });
@@ -248,10 +271,9 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
     null,
   ];
 
-  // §5.5 Management orders sub-table — 4 columns incl. a Status Badge cell.
-  // Filters are presentational per §3/§5 (server query params) — the design's
-  // filter row is rendered but not wired (gap: no client filter state designed
-  // for this sub-table; the roster/Express-Hub tables own the live filter UX).
+  // §5.5 Management orders sub-table — 4 columns: Delivery Note, Order Status
+  // (order lifecycle), Date, Status (SLA/monitoring). Both status columns render
+  // as pills; the filter row below is wired client-side against filteredOrders.
   const orderColumns: ColumnDef<RiderCurrentOrder>[] = [
     {
       id: "deliveryNote",
@@ -270,16 +292,12 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
       ),
     },
     {
-      id: "location",
-      header: "Location",
+      id: "orderStatus",
+      header: "Order Status",
       width: "30%",
-      // The delivery address (plain text) — NOT a status. (Was wrongly rendered
-      // through StatusBadge, which boxed the address in a status pill.)
-      cell: (row) => (
-        <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
-          {row.location || "—"}
-        </span>
-      ),
+      // Order lifecycle from the backend `state` field (e.g. Out for Delivery,
+      // Delivered), rendered as a solid status pill per Figma.
+      cell: (row) => <StatusBadge status={row.status} className="w-[108px]" />,
     },
     {
       id: "date",
@@ -296,14 +314,28 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
       id: "status",
       header: "Status",
       width: "20%",
-      // Figma: fixed 108×20px pill, centered (At Risk=amber, On Track=green).
-      cell: (row) => <StatusBadge status={row.status} className="w-[108px]" />,
+      // SLA/monitoring health (On Track=green, At Risk=amber, Delayed=red) —
+      // Figma: fixed 108×20px pill. BACKEND GAP: the rider-shipments payload does
+      // not send sla_status yet, so monitoringKnown is false and we render a
+      // neutral "—" until the backend adds it (mirrors the dashboard board).
+      cell: (row) =>
+        row.monitoringKnown ? (
+          <StatusBadge
+            status={row.monitoringStatus}
+            label={MONITORING_LABEL[row.monitoringStatus]}
+            className="w-[108px]"
+          />
+        ) : (
+          <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-text-grey">
+            —
+          </span>
+        ),
     },
   ];
 
   // Underlined filter inputs — same style as the Rider-management roster
-  // (FilterTextInput / FilterSelect): Delivery Note search, Location select,
-  // Date, Status select.
+  // (FilterTextInput / FilterSelect). Aligned to the columns: Delivery Note
+  // search, Order Status select, Date, Status (SLA) select.
   const orderFilterRow = [
     <FilterTextInput
       key="f-note"
@@ -313,12 +345,12 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
       ariaLabel="Search by delivery note"
     />,
     <FilterSelect
-      key="f-loc"
-      value={orderFilters.location}
-      onChange={(v) => setOrderFilter("location", v)}
+      key="f-order-status"
+      value={orderFilters.orderStatus}
+      onChange={(v) => setOrderFilter("orderStatus", v)}
       placeholder="Select"
-      ariaLabel="Filter by location"
-      options={locationOptions}
+      ariaLabel="Filter by order status"
+      options={orderStatusOptions}
     />,
     <FilterDateInput
       key="f-date"
@@ -328,11 +360,11 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
     />,
     <FilterSelect
       key="f-status"
-      value={orderFilters.status}
-      onChange={(v) => setOrderFilter("status", v)}
+      value={orderFilters.monitoring}
+      onChange={(v) => setOrderFilter("monitoring", v)}
       placeholder="Status"
       ariaLabel="Filter by status"
-      options={statusOptions}
+      options={monitoringOptions}
     />,
   ];
 

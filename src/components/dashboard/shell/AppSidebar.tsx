@@ -76,6 +76,13 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const pathname = usePathname();
 
+  // Detail pages (Order details /orders/:id, Rider Profile /riders/:id) render a
+  // taller TopBar (variant="detail": min-h-[48px] py-2 + a title-over-badges
+  // cluster ⇒ ~66px) than the flat 48px "page" header used on the list screens.
+  // Match the logo block to that height so its bottom border stays flush with the
+  // navbar's on those pages. List/board routes keep the 48px header.
+  const isDetailHeader = /^\/(orders|riders)\/[^/]+$/.test(pathname ?? "");
+
   // undefined = not yet hydrated (server + first client render both use undefined
   // so the HTML matches). After useEffect the real role is set and items re-filter.
   const [role, setRole] = useState<StaffRole | null | undefined>(undefined);
@@ -120,9 +127,16 @@ export function AppSidebar({
           "group-hover:w-[260px] focus-within:w-[260px]",
         )}
       >
-        {/* Logo header — aligns with TopBar height (§5.1 h≈93px). h-[93px] is
-            spec-exact to keep the rail header flush with the TopBar baseline. */}
-        <div className="flex h-[93px] shrink-0 items-center border-b border-grey-200 px-[16px]">
+        {/* Logo header — aligns with the TopBar height. Flat 48px on list/board
+            pages; grows to 66px on the detail pages (Order details / Rider Profile)
+            whose "detail" TopBar is taller, keeping the rail header flush with the
+            navbar baseline across the app. */}
+        <div
+          className={cn(
+            "flex shrink-0 items-center border-b border-grey-200 px-[16px]",
+            isDetailHeader ? "h-[66px]" : "h-[48px]",
+          )}
+        >
           {/* Logo scales with the rail: small on the collapsed icon rail,
               enlarged when the rail expands (hover/focus-within), animating in
               step with the width transition (same 200ms ease-out). Header

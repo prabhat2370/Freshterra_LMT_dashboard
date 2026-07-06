@@ -26,6 +26,7 @@ import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
+import { PageSizeSelect } from "@/components/dashboard/page-size-select";
 
 import type {
   DashboardMetrics,
@@ -64,6 +65,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { type RawStoreListItem } from "@/lib/api/adapters";
+import { setSelectedStore } from "@/lib/selected-store";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
 
 // Status options for the "Select Status" filter — derived from the canonical
@@ -94,7 +96,7 @@ interface DashboardViewProps {
 
 export function DashboardView({
   filters,
-  riderTab,
+  riderTab: initialRiderTab,
   ordersData,
   metrics,
   ridersData,
@@ -104,6 +106,13 @@ export function DashboardView({
 }: DashboardViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+
+  // Rider-panel tab is CLIENT state, not URL-driven: switching In Store / Busy /
+  // Returning must NOT navigate (that re-runs the server page and reloads the
+  // orders table). The server returns all three buckets (ridersData.sections) in
+  // one fetch, so the tab switch just re-slices the data locally. Initialised from
+  // the URL-parsed value so a deep-link / reload still opens the right tab.
+  const [riderTab, setRiderTab] = useState<RiderShiftTab>(initialRiderTab);
 
   // ── URL navigation (replaces the old setFilters/state) ─────────────────────
   const pushState = useCallback(
@@ -125,11 +134,6 @@ export function DashboardView({
     },
     [filters, riderTab, pushState],
   );
-  const setRiderTab = useCallback(
-    (tab: RiderShiftTab) => pushState({ ...filters, page: filters.page }, tab),
-    [filters, pushState],
-  );
-
   // ── Role gating (client session) ───────────────────────────────────────────
   const [canToggleAutoAssign, setCanToggleAutoAssign] = useState(false);
   const [autoAssignReadOnly,  setAutoAssignReadOnly]  = useState(false);
@@ -201,7 +205,10 @@ export function DashboardView({
   const orders      = ordersData?.orders     ?? [];
   const visibleOrders = orders;
   const tabCounts   = ordersData?.tabCounts;
-  const riders      = ridersData?.riders     ?? [];
+  // Slice the current rider tab from the all-buckets payload (client-side switch,
+  // no refetch). Falls back to the server-selected `riders` if `sections` is absent.
+  const riderSectionKey = riderTab === "Busy" ? "busy" : riderTab === "Returning" ? "returning" : "inStore";
+  const riders      = ridersData?.sections?.[riderSectionKey] ?? ridersData?.riders ?? [];
   const riderCounts = ridersData?.tabCounts;
   const totalOrders = ordersData?.totalCount ?? 0;
   const totalPages  = Math.max(1, Math.ceil(totalOrders / filters.pageSize));
@@ -434,7 +441,7 @@ export function DashboardView({
                   return (
                     <DropdownMenuItem
                       key={s.store_id}
-                      onSelect={() => setFilter("storeId", s.store_id)}
+                      onSelect={() => { setSelectedStore(s.store_id); setFilter("storeId", s.store_id); }}
                       className={s.store_id === activeStoreId ? "font-medium text-brand-600" : ""}
                     >
                       {label}
@@ -449,21 +456,21 @@ export function DashboardView({
       />
 
       {/* Body — two cards side by side over the grey-100 page bg (§5.1). */}
-      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden bg-grey-100 px-6 pb-[61px] pt-4">
+      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden bg-grey-100 px-6 pb-4 pt-3">
 
         {/* ── LEFT: Orders ──────────────────────────────────────────────── */}
         <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
 
           {/* Order KPI strip (4) */}
-          <div className="flex shrink-0 gap-3 p-4">
-            <StatCard label="Orders Today"   value={metrics?.ordersToday ?? "—"}                   isSelected={selectedKpi === "ordersToday"}   onClick={() => toggleKpi("ordersToday")} />
-            <StatCard label="Completion"     value={metrics ? `${metrics.completionPct}%` : "—"}   isSelected={selectedKpi === "completion"}    onClick={() => toggleKpi("completion")} />
-            <StatCard label="Orders at Risk" value={metrics?.ordersAtRisk ?? "—"} accent="warn"    isSelected={selectedKpi === "ordersAtRisk"}  onClick={() => toggleKpi("ordersAtRisk")} />
-            <StatCard label="Breaches"       value={metrics?.breaches ?? "—"}     accent="danger"  isSelected={selectedKpi === "breaches"}      onClick={() => toggleKpi("breaches")} />
+          <div className="flex shrink-0 gap-3 px-4 py-3">
+            <StatCard compact className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" label="Orders Today"   value={metrics?.ordersToday ?? "—"}                   isSelected={selectedKpi === "ordersToday"}   onClick={() => toggleKpi("ordersToday")} />
+            <StatCard compact className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" label="Completion"     value={metrics ? `${metrics.completionPct}%` : "—"}   isSelected={selectedKpi === "completion"}    onClick={() => toggleKpi("completion")} />
+            <StatCard compact className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" label="Orders at Risk" value={metrics?.ordersAtRisk ?? "—"} accent="warn"    isSelected={selectedKpi === "ordersAtRisk"}  onClick={() => toggleKpi("ordersAtRisk")} />
+            <StatCard compact className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" label="Breaches"       value={metrics?.breaches ?? "—"}     accent="danger"  isSelected={selectedKpi === "breaches"}      onClick={() => toggleKpi("breaches")} />
           </div>
 
           {/* Deliveries header */}
-          <div className="flex shrink-0 items-center justify-between px-4 pb-3 pt-2">
+          <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-0">
             <span className="text-base font-bold leading-5 text-black">Deliveries</span>
             <div className="flex items-center gap-2">
               <button
@@ -495,13 +502,13 @@ export function DashboardView({
           </div>
 
           {/* Order type tabs — full-width segmented pills (§5.1). */}
-          <div className="shrink-0 pb-4 pl-4 pr-[130px]">
+          <div className="shrink-0 pb-2 pl-4 pr-[130px]">
             <div className="flex w-full rounded-md border border-grey-200 bg-card p-1.5">
               {ORDER_TABS.map(({ label, count }) => (
                 <button
                   key={label}
                   onClick={() => setFilter("tab", label)}
-                  className={`flex h-6 flex-1 items-center justify-center rounded-sm text-sm font-medium leading-4 transition-colors ${
+                  className={`flex h-6 flex-1 items-center justify-center rounded-sm text-xs font-medium leading-4 transition-colors ${
                     filters.tab === label
                       ? "bg-brand-500 text-status-fg"
                       : "text-foreground hover:bg-grey-50"
@@ -514,7 +521,7 @@ export function DashboardView({
           </div>
 
           {/* Orders table — shared DataTable with filter row + pagination slot. */}
-          <div className="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border-t border-grey-200">
+          <div className="mx-4 mb-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border-t border-grey-200">
             <DataTable<Order>
               ariaLabel="Deliveries"
               columns={orderColumns}
@@ -526,7 +533,10 @@ export function DashboardView({
               loading={isPending}
               loadingSlot="Loading…"
               emptySlot="No orders found."
-              className="border-x border-b border-grey-200 rounded-b-[6px]"
+              // [&_th]:text-xs — client feedback: 14px→12px column headers, scoped
+              // to THIS table so the shared DataTable / Riders roster stay 14px.
+              // [&_th]:py-2 — 8px header top/bottom padding (was py-3/12px), same scope.
+              className="border-x border-b border-grey-200 rounded-b-[6px] [&_th]:text-xs [&_th]:py-2"
               pagination={
                 <Pagination
                   page={filters.page}
@@ -546,10 +556,10 @@ export function DashboardView({
         <div className="flex h-full w-[358px] shrink-0 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
 
           {/* Rider KPI strip (3) */}
-          <div className="flex shrink-0 gap-3 px-4 py-4">
-            <StatCard label="Active Riders"   value={metrics?.activeRiders ?? "—"}   className="h-[81px] overflow-hidden pr-[6px]" isSelected={selectedKpi === "activeRiders"}   onClick={() => toggleKpi("activeRiders")} />
-            <StatCard label="Idle Riders"     value={metrics?.idleRiders ?? "—"}     className="h-[81px] overflow-hidden pr-[6px]" isSelected={selectedKpi === "idleRiders"}     onClick={() => toggleKpi("idleRiders")} />
-            <StatCard label="Inactive Riders" value={metrics?.inactiveRiders ?? "—"} className="h-[81px] overflow-hidden pr-[6px]" isSelected={selectedKpi === "inactiveRiders"} onClick={() => toggleKpi("inactiveRiders")} />
+          <div className="flex shrink-0 gap-3 px-4 py-3">
+            <StatCard compact label="Active Riders"   value={metrics?.activeRiders ?? "—"}   className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "activeRiders"}   onClick={() => toggleKpi("activeRiders")} />
+            <StatCard compact label="Idle Riders"     value={metrics?.idleRiders ?? "—"}     className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "idleRiders"}     onClick={() => toggleKpi("idleRiders")} />
+            <StatCard compact label="Inactive Riders" value={metrics?.inactiveRiders ?? "—"} className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "inactiveRiders"} onClick={() => toggleKpi("inactiveRiders")} />
           </div>
 
           {/* Riders heading → cross-link to Rider management. */}
@@ -566,7 +576,7 @@ export function DashboardView({
                 <button
                   key={label}
                   onClick={() => setRiderTab(label)}
-                  className={`w-[103px] shrink-0 rounded-sm py-[3px] text-center text-sm font-bold leading-4 transition-colors ${
+                  className={`w-[103px] shrink-0 rounded-sm py-[3px] text-center text-xs font-bold leading-4 transition-colors ${
                     riderTab === label
                       ? "bg-brand-500 text-status-fg"
                       : "text-text-secondary hover:bg-grey-100"
@@ -589,7 +599,7 @@ export function DashboardView({
                     {/* Busy: 3-column table — Rider | Load | ETA */}
                     <div className="flex h-[89px] shrink-0 border-b border-grey-200">
                       <div className="flex w-[133px] shrink-0 flex-col justify-between px-4 py-4">
-                        <span className="text-sm font-bold leading-[21px] text-foreground">Rider</span>
+                        <span className="text-xs font-bold leading-[21px] text-foreground">Rider</span>
                         <div className="flex items-center gap-[3px] border-b border-text-grey pb-[3px]">
                           <input
                             value={riderBusySearch}
@@ -601,10 +611,10 @@ export function DashboardView({
                         </div>
                       </div>
                       <div className="flex w-[57px] shrink-0 flex-col justify-start px-4 py-4">
-                        <span className="text-sm font-bold leading-[21px] text-foreground">Load</span>
+                        <span className="text-xs font-bold leading-[21px] text-foreground">Load</span>
                       </div>
                       <div className="flex flex-1 flex-col justify-between px-4 py-4">
-                        <span className="text-sm font-bold leading-[21px] text-foreground">ETA</span>
+                        <span className="text-xs font-bold leading-[21px] text-foreground">ETA</span>
                         <div className="flex items-center gap-[3px] border-b border-text-grey pb-[3px]">
                           <select
                             value={riderEtaFilter}
@@ -642,8 +652,8 @@ export function DashboardView({
                   </>
                 ) : (
                   <>
-                    <div className="shrink-0 px-4 pb-6 pt-3">
-                      <span className="text-sm font-bold leading-[21px] text-foreground">Rider</span>
+                    <div className="shrink-0 px-4 py-2">
+                      <span className="text-xs font-bold leading-[21px] text-foreground">Rider</span>
                     </div>
                     <div className="shrink-0 px-4 pb-3">
                       <div className="flex w-[133px] items-center gap-[3px] border-b border-text-grey pb-[3px]">
@@ -672,7 +682,7 @@ export function DashboardView({
               </div>
 
               {/* Rider pagination — no borders */}
-              <div className="flex shrink-0 items-center justify-center gap-2 bg-card py-3">
+              <div className="flex shrink-0 items-center justify-center gap-2 bg-card py-1">
                 <span className="font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000]">Page</span>
                 <button
                   onClick={() => setRiderPage(p => Math.max(1, p - 1))}
@@ -691,21 +701,11 @@ export function DashboardView({
                 >
                   <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M0 0L7 6L0 12Z"/></svg>
                 </button>
-                <div className="flex flex-col items-center gap-[3px]">
-                  <div className="flex items-center gap-1">
-                    <select
-                      value={riderPageSize}
-                      onChange={(e) => { setRiderPageSize(Number(e.target.value)); setRiderPage(1); }}
-                      className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none"
-                    >
-                      <option value={20}>20</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                    <ChevronDown className="pointer-events-none h-[8px] w-[8px] text-text-secondary" />
-                  </div>
-                  <div className="h-px w-[28px] rounded-full bg-brand-500" />
-                </div>
+                <PageSizeSelect
+                  value={riderPageSize}
+                  onChange={(n) => { setRiderPageSize(n); setRiderPage(1); }}
+                  options={[20, 50, 100]}
+                />
               </div>
 
             </div>
@@ -939,7 +939,7 @@ function Pagination({
   onPageSize: (n: number) => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center justify-center gap-2 bg-card py-3">
+    <div className="flex shrink-0 items-center justify-center gap-2 bg-card py-1">
       <span className="font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000]">Page</span>
       <button
         onClick={onPrev}
@@ -960,21 +960,11 @@ function Pagination({
       >
         <svg width="7" height="12" viewBox="0 0 7 12" fill="currentColor"><path d="M0 0L7 6L0 12Z"/></svg>
       </button>
-      <div className="flex flex-col items-center gap-[3px]">
-        <div className="flex items-center gap-1">
-          <select
-            value={pageSize}
-            onChange={(e) => onPageSize(Number(e.target.value))}
-            className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none"
-          >
-            <option value={20}>20</option>
-            <option value={50}>50</option>
-            <option value={100}>100</option>
-          </select>
-          <ChevronDown className="pointer-events-none h-[8px] w-[8px] text-text-grey" />
-        </div>
-        <div className="h-[1px] w-[42px] rounded-[23px] bg-[#18532F]" />
-      </div>
+      <PageSizeSelect
+        value={pageSize}
+        onChange={onPageSize}
+        options={[20, 50, 100]}
+      />
     </div>
   );
 }

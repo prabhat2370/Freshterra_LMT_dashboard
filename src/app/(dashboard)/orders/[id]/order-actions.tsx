@@ -82,10 +82,21 @@ export function OrderActions({ orderId, riderName, invoice, storeId, contextLabe
 
   const handleDownloadInvoice = () => {
     if (invoiceReady && invoice?.invoiceUrl) {
-      // Opened synchronously inside the click gesture so popup blockers don't
-      // intercept it; fall back to a same-tab navigation if a blocker still wins.
-      const win = window.open(invoice.invoiceUrl, "_blank", "noopener,noreferrer");
-      if (!win) window.location.href = invoice.invoiceUrl;
+      // Open the invoice in a NEW tab via a programmatic anchor click. We must NOT
+      // use `window.open(url, "_blank", "noopener,noreferrer")` here: when the
+      // features string carries `noopener`, the spec makes window.open return null
+      // even on success, so a `if (!win) location.href = url` fallback would fire
+      // every time and navigate the CURRENT tab away (the "current window closes"
+      // bug). An anchor click is a genuine user-gesture navigation — it isn't
+      // popup-blocked, keeps noopener/noreferrer security, and leaves this tab put.
+      const a = document.createElement("a");
+      a.href = invoice.invoiceUrl;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       return;
     }
     toast.error(INVOICE_STATUS_MSG[invoice?.status ?? ""] ?? "Invoice is currently unavailable.");

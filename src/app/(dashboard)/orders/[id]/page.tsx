@@ -62,6 +62,9 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
           badges = monitoring + status. Sidebar/main shell come from the layout. */}
       <TopBar
         variant="detail"
+        // Compact header to match the Deliveries board (default detail bar is
+        // min-h-[93px] py-4) so the top navbar height is consistent across pages.
+        className="min-h-[48px] py-2"
         backHref="/dashboard" // §5.2 back-arrow → Express Hub (layout contract)
         title={dnTitle} // §5.2 "DN <note>" — real ERP DN (no doubled "DN"), else "DN #<last4>"
         badges={

@@ -81,6 +81,7 @@ import {
   storeAddress,
 } from "@/lib/api/adapters";
 import { loadSession, storeIdsFromToken, ACCESS_KEY } from "@/lib/auth/session";
+import { SELECTED_STORE_KEY, readSelectedStore } from "@/lib/selected-store";
 import { DEFAULT_DISPATCH_SETTINGS } from "@/types/dashboard";
 import type {
   DashboardMetrics,
@@ -286,6 +287,22 @@ async function sessionStoreId(): Promise<string | null> {
   return ids.find((id) => id !== "*") ?? null;
 }
 
+/** The user's last board-selected store (navbar switcher), read from the shared
+ *  cookie — server-side via next/headers, client-side via document.cookie. Lets an
+ *  all-stores admin's store choice carry across the Deliveries / Riders / Settings
+ *  pages instead of each resetting to the first store. Null if absent. */
+async function selectedStoreCookie(): Promise<string | null> {
+  if (typeof window === "undefined") {
+    try {
+      const { cookies } = await import("next/headers");
+      return (await cookies()).get(SELECTED_STORE_KEY)?.value ?? null;
+    } catch {
+      return null;
+    }
+  }
+  return readSelectedStore();
+}
+
 /** The session store, or throw — for endpoints that are meaningless without a
  *  store scope (presence/attendance). Surfaces as a NO_STORE_CONTEXT error. */
 async function requireStoreId(): Promise<string> {
@@ -322,6 +339,11 @@ export async function getDefaultStoreId(): Promise<string | null> {
   const sessionStore = await sessionStoreId();
   if (sessionStore) return sessionStore;
   const stores = await fetchStoreList();
+  // All-stores admin (no session store): prefer the user's last board selection
+  // (shared cookie) so a store picked on one page carries to the others — but only
+  // if it's still a real store (a stale/removed store falls through to first-active).
+  const selected = await selectedStoreCookie();
+  if (selected && stores.some((s) => s.store_id === selected)) return selected;
   return stores.find((s) => s.active)?.store_id ?? stores[0]?.store_id ?? null;
 }
 
@@ -338,7 +360,11 @@ export async function getDefaultStoreId(): Promise<string | null> {
 export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: string): Promise<RidersResponse> {
   const storeId = storeIdOverride || (await sessionStoreId());
   if (!storeId) {
-    return { riders: [], totalCount: 0, tabCounts: { inStore: 0, busy: 0, returning: 0 } };
+    return {
+      riders: [], totalCount: 0,
+      tabCounts: { inStore: 0, busy: 0, returning: 0 },
+      sections: { inStore: [], busy: [], returning: [] },
+    };
   }
 
   const presenceRaw = await apiRequest<RawPresencePage>(
@@ -369,6 +395,8 @@ export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: 
       busy:      busyRiders.length,
       returning: returningRiders.length,
     },
+    // All three buckets so the client tab switch is instant + local (no refetch).
+    sections: { inStore: inStoreRiders, busy: busyRiders, returning: returningRiders },
   };
 }
 

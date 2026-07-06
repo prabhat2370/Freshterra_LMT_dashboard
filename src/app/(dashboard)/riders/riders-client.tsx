@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 import { exportRidersCsvAction } from "@/lib/server-actions";
 import { type RawStoreListItem } from "@/lib/api/adapters";
+import { setSelectedStore } from "@/lib/selected-store";
 import { downloadBlob } from "@/lib/utils";
 import {
   type RiderRow,
@@ -246,6 +247,9 @@ export function RidersClient({
       <TopBar
         variant="page"
         title="Riders management"
+        // Match the Deliveries board's compressed 48px page header (was h-[93px])
+        // so the roster shows more rows and the top navbar gap is consistent.
+        className="h-[48px]"
         location={(() => {
           const active = storeList.find((s) => s.store_id === activeStoreId);
           if (!active) return undefined;
@@ -262,7 +266,7 @@ export function RidersClient({
                   return (
                     <DropdownMenuItem
                       key={s.store_id}
-                      onSelect={() => setFilter("warehouse", s.store_id)}
+                      onSelect={() => { setSelectedStore(s.store_id); setFilter("warehouse", s.store_id); }}
                       className={s.store_id === activeStoreId ? "font-medium text-brand-600" : ""}
                     >
                       {label}
@@ -276,17 +280,25 @@ export function RidersClient({
         onLogout={() => router.push("/signin?logout=1")}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-4 pt-4">
-        {/* KPI strip (§5.4) */}
-        <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden px-6 pb-4 pt-4">
+        {/* KPI strip (§5.4) — fixed; never scrolls with the roster. Compact cards
+            in a flex row, matching the Deliveries board KPI strip UI, at 60px tall. */}
+        <div className="flex shrink-0 gap-3">
           {kpis.map((k) => (
-            <StatCard key={k.label} label={k.label} value={k.value} />
+            <StatCard
+              key={k.label}
+              compact
+              className="h-[60px] items-center justify-center gap-0 overflow-hidden p-1 text-center"
+              label={k.label}
+              value={k.value}
+            />
           ))}
         </div>
 
-        {/* Roster card: header (Download) + table. */}
-        <div className="flex flex-col rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
-          <div className="flex shrink-0 items-center justify-end px-4 py-4">
+        {/* Roster card: header (Download) + table. Fills remaining height so only
+            the table body scrolls (KPI strip + header + pagination stay put). */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
+          <div className="flex shrink-0 items-center justify-end px-4 py-1">
             <Button
               variant="default"
               size="icon"
@@ -299,7 +311,7 @@ export function RidersClient({
             </Button>
           </div>
 
-          <div className="mx-4 flex flex-col overflow-hidden rounded-md border border-grey-200">
+          <div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-grey-200">
             <DataTable<RiderRow>
               columns={columns}
               rows={rows}
@@ -309,7 +321,6 @@ export function RidersClient({
               loading={isPending}
               emptySlot={loadFailed ? "Couldn't load riders. Please try again." : "No riders found."}
               ariaLabel="Rider roster"
-              shrinkToFit
             />
           </div>
 

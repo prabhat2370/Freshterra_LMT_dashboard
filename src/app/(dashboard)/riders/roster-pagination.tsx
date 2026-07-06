@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { PageSizeSelect } from "@/components/dashboard/page-size-select";
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 
@@ -37,7 +37,7 @@ export function RosterPagination({
   return (
     <nav
       aria-label={ariaLabel}
-      className="flex shrink-0 items-center justify-center gap-2 bg-card py-7"
+      className="flex shrink-0 items-center justify-center gap-2 bg-card py-1"
     >
       <span className="font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000]">
         Page
@@ -74,24 +74,11 @@ export function RosterPagination({
         </svg>
       </button>
 
-      <div className="flex flex-col items-center gap-[3px]">
-        <div className="flex items-center gap-1">
-          <select
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            aria-label="Rows per page"
-            className="appearance-none bg-transparent font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000] focus:outline-none"
-          >
-            {options.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none h-[8px] w-[8px] text-text-grey" aria-hidden="true" />
-        </div>
-        <div className="h-[1px] w-[42px] rounded-[23px] bg-[#18532F]" />
-      </div>
+      <PageSizeSelect
+        value={pageSize}
+        onChange={onPageSizeChange}
+        options={options}
+      />
     </nav>
   );
 }

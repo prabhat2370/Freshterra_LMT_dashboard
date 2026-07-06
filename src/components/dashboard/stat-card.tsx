@@ -46,6 +46,12 @@ export interface StatCardProps {
   isSelected?: boolean;
   /** Makes the card clickable; pair with isSelected for toggle-filter UX. */
   onClick?: () => void;
+  /**
+   * Compact mode (opt-in) — tightens the label/value line-heights so the card can
+   * shrink to a short fixed height (e.g. the Deliveries board's 40px KPI row).
+   * Off by default, so every other caller renders exactly as before.
+   */
+  compact?: boolean;
 }
 
 /**
@@ -62,6 +68,7 @@ export function StatCard({
   className,
   isSelected = false,
   onClick,
+  compact = false,
 }: StatCardProps) {
   return (
     <div
@@ -75,11 +82,18 @@ export function StatCard({
         className,
       )}
     >
-      <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-normal leading-[140%] text-black">
+      <span
+        className={cn(
+          "flex items-center gap-1.5 whitespace-nowrap text-xs font-normal text-black",
+          // compact: line-box == font-size (12px) so label+value fit the 40px card
+          // exactly (12 + 20 + 2×4px padding), letting justify-center truly center.
+          compact ? "leading-none" : "leading-[140%]",
+        )}
+      >
         {icon ? <span className="text-text-grey">{icon}</span> : null}
         {label}
       </span>
-      <span className={cn("text-xl font-semibold leading-8", ACCENT_VALUE_CLASS[accent])}>
+      <span className={cn("font-semibold", compact ? "text-base leading-5" : "text-xl leading-8", ACCENT_VALUE_CLASS[accent])}>
         {value}
       </span>
       {delta != null ? (

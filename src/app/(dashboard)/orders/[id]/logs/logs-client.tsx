@@ -43,6 +43,10 @@ export function LogsClient({ orderId, logs }: LogsClientProps) {
           contain '#'). No location selector / settings icon on this frame. */}
       <TopBar
         variant="detail"
+        // Fixed 48px header to match the Deliveries board exactly. min-h-0 clears the
+        // detail bar's 93px floor; h-[48px] + py-0 pins the height (title-only header,
+        // so the content fits the 48px bar with room to spare).
+        className="min-h-0 h-[48px] py-0"
         title="Order Logs"
         backHref={`/orders/${encodeURIComponent(orderId)}`}
         // ?logout=1 marks this as a logout boundary so /signin clears the session

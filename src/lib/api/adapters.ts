@@ -307,6 +307,11 @@ export interface RawRiderShipment {
   created_at: string;
   assigned_at: string | null;
   delivered_at: string | null;
+  // SLA / monitoring — powers the Orders sub-table "Status" column (On Track /
+  // At Risk / Delayed). BACKEND GAP: not sent on the rider-shipments payload
+  // today, so it renders "—" until the backend adds it (same contract as the
+  // Orders board's sla_status on RawShipment).
+  sla_status?: string | null;   // ON_TRACK | AT_RISK | BREACHED | null
 }
 
 export interface RawRiderShipments {
@@ -1030,7 +1035,12 @@ export function adaptRiderShipment(raw: RawRiderShipment): RiderCurrentOrder {
       .join(" "),
     date:     fmtDateTime(dateIso),
     dateDay:  dateIso ? istDay(dateIso) : "",
+    // "Order Status" column — order lifecycle from `state`.
     status:   mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed"),
+    // "Status" column — SLA/monitoring. Absent on this payload today (backend gap):
+    // monitoringKnown stays false and the cell renders "—".
+    monitoringStatus: adaptSlaStatus(raw.sla_status),
+    monitoringKnown:  raw.sla_status != null && raw.sla_status !== "",
   };
 }
 

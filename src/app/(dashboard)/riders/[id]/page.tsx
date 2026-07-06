@@ -69,6 +69,9 @@ export default async function RiderDetailPage({ params }: RiderDetailPageProps) 
           `badges` slot ahead of the Active badge + "R-1001 · ★ 4.8" meta row. */}
       <TopBar
         variant="detail"
+        // Compact header to match the Deliveries board (default detail bar is
+        // min-h-[93px] py-4) so the top navbar height is consistent across pages.
+        className="min-h-[48px] py-2"
         backHref="/riders" // §5.5 / §5.10 — back to roster
         title={rider.name}
         // VISUAL-QA (PV-02): the avatar LEADS the name/meta cluster (was rendered

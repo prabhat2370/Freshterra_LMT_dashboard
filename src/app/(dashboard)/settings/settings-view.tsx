@@ -51,6 +51,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { type RawStoreListItem } from "@/lib/api/adapters";
+import { setSelectedStore } from "@/lib/selected-store";
 import {
   Dialog,
   DialogContent,
@@ -305,6 +306,9 @@ export function SettingsView({ initialSettings, canEdit = true, storeList = [], 
         variant="detail"
         title="Settings"
         backHref="/dashboard"
+        // Match the Deliveries board's compressed 48px header (default detail bar
+        // is min-h-[93px] py-4) so the top navbar gap is consistent across pages.
+        className="min-h-[48px] py-2"
         location={(() => {
           const active = storeList.find((s) => s.store_id === activeStoreId);
           if (!active) return undefined;
@@ -321,7 +325,7 @@ export function SettingsView({ initialSettings, canEdit = true, storeList = [], 
                   return (
                     <DropdownMenuItem
                       key={s.store_id}
-                      onSelect={() => navigateGuarded(`/settings?storeId=${encodeURIComponent(s.store_id)}`)}
+                      onSelect={() => { setSelectedStore(s.store_id); navigateGuarded(`/settings?storeId=${encodeURIComponent(s.store_id)}`); }}
                       className={s.store_id === activeStoreId ? "font-medium text-brand-600" : ""}
                     >
                       {label}

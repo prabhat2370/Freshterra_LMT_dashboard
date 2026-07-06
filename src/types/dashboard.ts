@@ -284,6 +284,11 @@ export interface RidersResponse {
   riders:     ShiftRider[];
   totalCount: number;
   tabCounts:  RiderTabCounts;
+  /** All three tab buckets from the SAME presence fetch, so the client can switch
+   *  In Store / Busy / Returning without a server round-trip (which would reload the
+   *  whole Deliveries board, incl. the orders table). Optional: legacy builders that
+   *  only resolve the selected tab omit it (the client falls back to `riders`). */
+  sections?:  { inStore: ShiftRider[]; busy: ShiftRider[]; returning: ShiftRider[] };
 }
 
 /** GET /api/riders/roster?{RiderRosterFilters} → paged roster rows. */
@@ -392,10 +397,14 @@ export interface RiderRosterMetrics {
 /** A single current order shown in the rider-detail "Orders" sub-table */
 export interface RiderCurrentOrder {
   orderId:  string;
-  location: string;
+  location: string;        // delivery address — retained for reference (no longer a column)
   date:     string;
   dateDay:  string;        // IST day (YYYY-MM-DD) of `date`, "" if none — used by the date filter
-  status:   OrderStatus;   // §5.5/§5.11 — Management orders table has a Status Badge column
+  status:   OrderStatus;   // "Order Status" column — order lifecycle from backend `state`
+  // "Status" column — SLA/monitoring health (On Track / At Risk / Delayed).
+  monitoringStatus: MonitoringStatus;
+  // false when the backend did not send sla_status → render "—" (mirrors the board).
+  monitoringKnown:  boolean;
 }
 
 /** A single row in the rider-detail Management "Attendance" sub-table (§5.5). */

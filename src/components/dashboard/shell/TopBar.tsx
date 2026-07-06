@@ -93,10 +93,11 @@ export function TopBar({
         // (§3) via reduced vertical padding while keeping a consistent baseline.
         "flex w-full shrink-0 items-center justify-between gap-4",
         "border-b border-grey-200 bg-background px-6",
-        // VISUAL-QA (OD-05 / PV-04 / LG-10 / ST-04): BOTH variants are 93px tall
-        // with 16px vertical padding in the design (detail was 64px/py-12 → drove
-        // the topBar hot bands on four screens).
-        isDetail ? "min-h-[93px] py-4" : "h-[93px]",
+        // Client feedback: compact 48px header across the app, flush with the
+        // sidebar logo block (also 48px). Detail keeps min-h + small py so a
+        // title+badges header (Order/Rider detail) can still grow past 48px
+        // instead of clipping; badge-free detail pages (Settings/Logs) sit at 48.
+        isDetail ? "min-h-[48px] py-2" : "h-[48px]",
         className,
       )}
     >
