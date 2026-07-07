@@ -362,8 +362,8 @@ export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: 
   if (!storeId) {
     return {
       riders: [], totalCount: 0,
-      tabCounts: { inStore: 0, busy: 0, returning: 0 },
-      sections: { inStore: [], busy: [], returning: [] },
+      tabCounts: { available: 0, assigned: 0, inRoute: 0, returning: 0 },
+      sections: { available: [], assigned: [], inRoute: [], returning: [] },
     };
   }
 
@@ -371,32 +371,35 @@ export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: 
     ENDPOINTS.storePresence(storeId),
   ).catch(() => null);
 
-  // PRD shift/location model (PRD1): the three tabs are ON-SHIFT (Active) riders
-  // bucketed by Location — In Store (Active+In-Store) | Busy (Active+Ongoing =
-  // out_for_delivery) | Returning (Active+Returning). Source is the presence
-  // SECTIONS only — NOT the roster (the roster lists registered riders
-  // regardless of shift state, which is a different concept; see fetchMetrics).
+  // Rider KPI board (FRES-788): four ON-SHIFT (Active) buckets sourced from the
+  // presence SECTIONS — Available (in-geofence, no orders) | Assigned (has orders,
+  // not yet started) | In Route (out_for_delivery) | Returning (all shipments
+  // terminal, still punched in). Source is the presence SECTIONS only — NOT the
+  // roster (which lists registered riders regardless of shift state; see fetchMetrics).
   // Counts derive from the same lists so a tab badge always equals its list.
   // On staging these are empty when no rider is checked in — PRD-accurate.
-  const inStoreRiders   = (presenceRaw?.sections?.in_store         ?? []).map(adaptPresenceRider);
-  const busyRiders      = (presenceRaw?.sections?.out_for_delivery ?? []).map(adaptPresenceRider);
+  const availableRiders = (presenceRaw?.sections?.available        ?? []).map(adaptPresenceRider);
+  const assignedRiders  = (presenceRaw?.sections?.assigned         ?? []).map(adaptPresenceRider);
+  const inRouteRiders   = (presenceRaw?.sections?.out_for_delivery ?? []).map(adaptPresenceRider);
   const returningRiders = (presenceRaw?.sections?.returning        ?? []).map(adaptPresenceRider);
 
   const tabRiders =
-    status === "Busy"      ? busyRiders :
+    status === "Assigned"  ? assignedRiders :
+    status === "In Route"  ? inRouteRiders :
     status === "Returning" ? returningRiders :
-    inStoreRiders;
+    availableRiders;
 
   return {
     riders:     tabRiders,
     totalCount: tabRiders.length,
     tabCounts: {
-      inStore:   inStoreRiders.length,
-      busy:      busyRiders.length,
+      available: availableRiders.length,
+      assigned:  assignedRiders.length,
+      inRoute:   inRouteRiders.length,
       returning: returningRiders.length,
     },
-    // All three buckets so the client tab switch is instant + local (no refetch).
-    sections: { inStore: inStoreRiders, busy: busyRiders, returning: returningRiders },
+    // All four buckets so the client tab switch is instant + local (no refetch).
+    sections: { available: availableRiders, assigned: assignedRiders, inRoute: inRouteRiders, returning: returningRiders },
   };
 }
 
@@ -432,14 +435,14 @@ export async function setAutoAssignEnabled(enabled: boolean, storeIdOverride?: s
  *  no store context → zero counts (empty state). */
 export async function fetchRiderShiftCounts(): Promise<RiderTabCounts> {
   const storeId = await sessionStoreId();
-  if (!storeId) return { inStore: 0, busy: 0, returning: 0 };
+  if (!storeId) return { available: 0, assigned: 0, inRoute: 0, returning: 0 };
   try {
     const raw = await apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId));
     return adaptPresenceCounts(raw);
   } catch {
     // Any API error (invalid/expired token, network) must not crash the layout.
     // AuthGate handles the redirect to /signin once it mounts on the client.
-    return { inStore: 0, busy: 0, returning: 0 };
+    return { available: 0, assigned: 0, inRoute: 0, returning: 0 };
   }
 }
 

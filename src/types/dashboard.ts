@@ -24,7 +24,7 @@ export type OrderStatus =
   | "At Risk";
 
 export type OrderTab      = "Packing" | "To Assign" | "In Progress" | "Done" | "All";
-export type RiderShiftTab = "In Store" | "Busy" | "Returning";
+export type RiderShiftTab = "Available" | "Assigned" | "In Route" | "Returning";
 
 // ─── API Response Shapes ──────────────────────────────────────────────────────
 // Each interface matches what the backend will return.
@@ -52,8 +52,9 @@ export interface TabCounts {
 
 /** Counts returned alongside /api/riders response */
 export interface RiderTabCounts {
-  inStore:   number;
-  busy:      number;
+  available: number;
+  assigned:  number;
+  inRoute:   number;
   returning: number;
 }
 
@@ -284,11 +285,11 @@ export interface RidersResponse {
   riders:     ShiftRider[];
   totalCount: number;
   tabCounts:  RiderTabCounts;
-  /** All three tab buckets from the SAME presence fetch, so the client can switch
-   *  In Store / Busy / Returning without a server round-trip (which would reload the
-   *  whole Deliveries board, incl. the orders table). Optional: legacy builders that
-   *  only resolve the selected tab omit it (the client falls back to `riders`). */
-  sections?:  { inStore: ShiftRider[]; busy: ShiftRider[]; returning: ShiftRider[] };
+  /** All four tab buckets from the SAME presence fetch, so the client can switch
+   *  Available / Assigned / In Route / Returning without a server round-trip (which would
+   *  reload the whole Deliveries board, incl. the orders table). Optional: legacy builders
+   *  that only resolve the selected tab omit it (the client falls back to `riders`). */
+  sections?:  { available: ShiftRider[]; assigned: ShiftRider[]; inRoute: ShiftRider[]; returning: ShiftRider[] };
 }
 
 /** GET /api/riders/roster?{RiderRosterFilters} → paged roster rows. */

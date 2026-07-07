@@ -208,7 +208,7 @@ export function DashboardView({
   const tabCounts   = ordersData?.tabCounts;
   // Slice the current rider tab from the all-buckets payload (client-side switch,
   // no refetch). Falls back to the server-selected `riders` if `sections` is absent.
-  const riderSectionKey = riderTab === "Busy" ? "busy" : riderTab === "Returning" ? "returning" : "inStore";
+  const riderSectionKey = riderTab === "Assigned" ? "assigned" : riderTab === "In Route" ? "inRoute" : riderTab === "Returning" ? "returning" : "available";
   const riders      = ridersData?.sections?.[riderSectionKey] ?? ridersData?.riders ?? [];
   const riderCounts = ridersData?.tabCounts;
   const totalOrders = ordersData?.totalCount ?? 0;
@@ -252,8 +252,9 @@ export function DashboardView({
   ];
 
   const RIDER_TABS: { label: RiderShiftTab; count: number }[] = [
-    { label: "In Store",  count: riderCounts?.inStore   ?? 0 },
-    { label: "Busy",      count: riderCounts?.busy      ?? 0 },
+    { label: "Available", count: riderCounts?.available ?? 0 },
+    { label: "Assigned",  count: riderCounts?.assigned  ?? 0 },
+    { label: "In Route",  count: riderCounts?.inRoute   ?? 0 },
     { label: "Returning", count: riderCounts?.returning ?? 0 },
   ];
 
@@ -565,7 +566,7 @@ export function DashboardView({
                 <button
                   key={label}
                   onClick={() => setRiderTab(label)}
-                  className={`w-[103px] shrink-0 rounded-sm py-[3px] text-center text-xs font-bold leading-4 transition-colors ${
+                  className={`flex-1 min-w-0 rounded-sm px-1 py-[3px] text-center text-[11px] font-bold leading-4 transition-colors ${
                     riderTab === label
                       ? "bg-brand-500 text-status-fg"
                       : "text-text-secondary hover:bg-grey-100"
@@ -583,7 +584,7 @@ export function DashboardView({
 
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[6px] border border-grey-200 bg-card">
 
-                {(riderTab === "Busy" || riderTab === "Returning") ? (
+                {(riderTab === "In Route" || riderTab === "Returning") ? (
                   <>
                     {/* Busy: 3-column table — Rider | Load | ETA */}
                     <div className="flex h-[89px] shrink-0 border-b border-grey-200">

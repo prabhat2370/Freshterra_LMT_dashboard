@@ -26,13 +26,14 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // §5.2 expanded-sidebar bottom slot. Online-rider stats from the service layer
-  // (In-Store / En Route map onto the In Store / Busy shift buckets; total = sum).
+  // §5.2 expanded-sidebar bottom slot. Online-rider stats from the service layer.
+  // In-Store = Available + Assigned (both physically in the store geofence);
+  // En Route = In Route (out_for_delivery); total = all on-shift buckets.
   const counts = await fetchRiderShiftCounts();
   const onlineRiders = {
-    totalOnline: counts.inStore + counts.busy,
-    inStore: counts.inStore,
-    enRoute: counts.busy,
+    totalOnline: counts.available + counts.assigned + counts.inRoute,
+    inStore: counts.available + counts.assigned,
+    enRoute: counts.inRoute,
   };
 
   return (

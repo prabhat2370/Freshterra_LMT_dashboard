@@ -11,7 +11,7 @@ import type { OrderFilters, OrderTab, RiderShiftTab } from "@/types/dashboard";
 import { DEFAULT_FILTERS } from "@/types/dashboard";
 
 const ORDER_TABS: OrderTab[] = ["Packing", "To Assign", "In Progress", "Done", "All"];
-const RIDER_TABS: RiderShiftTab[] = ["In Store", "Busy", "Returning"];
+const RIDER_TABS: RiderShiftTab[] = ["Available", "Assigned", "In Route", "Returning"];
 const PAGE_SIZES = [20, 50, 100];
 
 export type RawSearchParams = Record<string, string | string[] | undefined>;
@@ -44,7 +44,7 @@ export function parseDashboardSearchParams(
       page:           Number.isFinite(pageNum) && pageNum > 0 ? pageNum : 1,
       pageSize:       PAGE_SIZES.includes(sizeNum) ? sizeNum : 20,
     },
-    riderTab: RIDER_TABS.includes(riderRaw) ? riderRaw : "In Store",
+    riderTab: RIDER_TABS.includes(riderRaw) ? riderRaw : "Available",
   };
 }
 
@@ -64,6 +64,6 @@ export function buildDashboardQuery(filters: OrderFilters, riderTab: RiderShiftT
   if (filters.storeId)        p.set("storeId", filters.storeId);
   if (filters.page !== 1)     p.set("page", String(filters.page));
   if (filters.pageSize !== 20) p.set("pageSize", String(filters.pageSize));
-  if (riderTab !== "In Store") p.set("riderTab", riderTab);
+  if (riderTab !== "Available") p.set("riderTab", riderTab);
   return p.toString();
 }

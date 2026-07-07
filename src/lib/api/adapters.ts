@@ -438,14 +438,18 @@ export interface RawPresencePage {
     auto_allocation_enabled?: boolean;
   } | null;
   counts: {
-    in_store?: number;
-    out_for_delivery?: number;       // ← maps to our "Busy" tab
+    available?: number;              // ← "Available" tab (in-geofence, no orders)
+    assigned?: number;               // ← "Assigned" tab (orders not yet started)
+    in_store?: number;               // legacy pre-revamp bucket (tolerated, unused)
+    out_for_delivery?: number;       // ← maps to our "In Route" tab
     returning?: number;
     location_issue?: number;
     other?: number;
   };
   sections: {
-    in_store?: RawPresenceRider[];
+    available?: RawPresenceRider[];
+    assigned?: RawPresenceRider[];
+    in_store?: RawPresenceRider[];   // legacy pre-revamp bucket (tolerated, unused)
     out_for_delivery?: RawPresenceRider[];
     returning?: RawPresenceRider[];
     location_issue?: RawPresenceRider[];
@@ -1058,10 +1062,11 @@ export function adaptPresenceRider(raw: RawPresenceRider): ShiftRider {
   };
 }
 
-/** Frontend RiderShiftTab → presence section key. "Busy" = out for delivery. */
+/** Frontend RiderShiftTab → presence section key. "In Route" = out for delivery. */
 const PRESENCE_SECTION: Record<RiderShiftTab, keyof RawPresencePage["sections"]> = {
-  "In Store":  "in_store",
-  "Busy":      "out_for_delivery",
+  "Available": "available",
+  "Assigned":  "assigned",
+  "In Route":  "out_for_delivery",
   "Returning": "returning",
 };
 
@@ -1075,8 +1080,9 @@ export function adaptPresencePage(
     riders:     section.map(adaptPresenceRider),
     totalCount: section.length,
     tabCounts: {
-      inStore:   counts.in_store         ?? 0,
-      busy:      counts.out_for_delivery ?? 0,
+      available: counts.available        ?? 0,
+      assigned:  counts.assigned         ?? 0,
+      inRoute:   counts.out_for_delivery ?? 0,
       returning: counts.returning        ?? 0,
     } satisfies RiderTabCounts,
   };
@@ -1086,8 +1092,9 @@ export function adaptPresencePage(
 export function adaptPresenceCounts(raw: RawPresencePage): RiderTabCounts {
   const counts = raw.counts ?? {};
   return {
-    inStore:   counts.in_store         ?? 0,
-    busy:      counts.out_for_delivery ?? 0,
+    available: counts.available        ?? 0,
+    assigned:  counts.assigned         ?? 0,
+    inRoute:   counts.out_for_delivery ?? 0,
     returning: counts.returning        ?? 0,
   };
 }
