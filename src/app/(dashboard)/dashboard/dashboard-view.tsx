@@ -546,14 +546,14 @@ export function DashboardView({
         <div className="flex h-full w-[358px] shrink-0 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
 
           {/* Rider KPI strip (3) */}
-          <div className="flex shrink-0 gap-3 px-4 py-3">
+          <div className="flex shrink-0 gap-3 px-4 pb-1 pt-3">
             <StatCard compact label="Active Riders"   value={metrics?.activeRiders ?? "—"}   className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "activeRiders"}   onClick={() => toggleKpi("activeRiders")} />
             <StatCard compact label="Idle Riders"     value={metrics?.idleRiders ?? "—"}     className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "idleRiders"}     onClick={() => toggleKpi("idleRiders")} />
             <StatCard compact label="Inactive Riders" value={metrics?.inactiveRiders ?? "—"} className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "inactiveRiders"} onClick={() => toggleKpi("inactiveRiders")} />
           </div>
 
           {/* Riders heading → cross-link to Rider management. */}
-          <div className="shrink-0 px-4 pb-3 pt-2">
+          <div className="shrink-0 px-4 pb-3 pt-0">
             <Link href="/riders" className="text-[16px] font-bold leading-[20px] tracking-[0px] text-black hover:underline">
               Riders
             </Link>
