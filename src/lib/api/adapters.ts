@@ -807,10 +807,14 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
     deliveryLat:     raw.delivery_lat ?? null,
     deliveryLng:     raw.delivery_lng ?? null,
     // ✅ O2 / gap #1 — show the return-OTP control for true return shipments
-    // (is_return flag, state heuristic as fallback) AND forward orders in RTO
-    // (the backend now mints a return OTP for them).
+    // (is_return flag, state heuristic as fallback) AND forward orders that
+    // failed delivery: RTO and FAILED ("Delivery Attempted"). The backend mints a
+    // return OTP for "return shipments OR forward shipments that failed delivery",
+    // so FAILED is included alongside RTO (both forward-order states, not true
+    // return states → kept as explicit checks, NOT added to RETURN_STATES).
     isReturn:        raw.is_return === true
                   || (raw.state ?? "").toUpperCase() === "RTO"
+                  || (raw.state ?? "").toUpperCase() === "FAILED"
                   || RETURN_STATES.has((raw.state ?? "").toUpperCase()),
     eta:             resolveEta(raw, o?.edd_text ?? (raw.sla_end_at ? fmtDateTime(raw.sla_end_at) : null)),
     delayMinutes:    resolveDelayMinutes(raw),
