@@ -561,12 +561,12 @@ export function DashboardView({
 
           {/* Rider status tabs */}
           <div className="shrink-0 px-4">
-            <div className="flex items-center rounded-md border border-grey-200 bg-card px-2 py-1.5">
+            <div className="flex items-center rounded-md border border-grey-200 bg-card px-1 py-1.5">
               {RIDER_TABS.map(({ label, count }) => (
                 <button
                   key={label}
                   onClick={() => setRiderTab(label)}
-                  className={`flex-1 min-w-0 rounded-sm px-1 py-[3px] text-center text-[11px] font-bold leading-4 transition-colors ${
+                  className={`flex-1 min-w-0 whitespace-nowrap rounded-sm px-0.5 py-[3px] text-center text-[11px] font-bold leading-4 transition-colors ${
                     riderTab === label
                       ? "bg-brand-500 text-status-fg"
                       : "text-text-secondary hover:bg-grey-100"
