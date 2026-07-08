@@ -144,20 +144,20 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
               Assigned Rider
             </h2>
             {order.rider ? (
-              <div className="flex gap-4">
+              <div className="flex gap-16">
                 {/* Name */}
-                <div className="flex shrink-0 flex-col gap-1" style={{ width: "226.89px" }}>
+                <div className="flex shrink-0 flex-col gap-1">
                   <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">Name:</span>
                   <span className="text-[12px] font-bold leading-[16px] tracking-[0%] text-black">{order.rider.name}</span>
                 </div>
                 {/* Number */}
-                <div className="flex shrink-0 flex-col gap-1" style={{ width: "226.89px" }}>
+                <div className="flex shrink-0 flex-col gap-1">
                   <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">Number:</span>
                   <span className="text-[12px] font-bold leading-[16px] tracking-[0%] text-black">{order.rider.phone}</span>
                 </div>
                 {/* O2 — Generate OTP (return shipments only; a forward-delivery
                     OTP goes to the customer and must not be shown to an admin). */}
-                <div className="flex shrink-0 flex-col gap-1" style={{ width: "226.89px" }}>
+                <div className="flex shrink-0 flex-col gap-1">
                   <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
                     {order.isReturn ? "Return OTP:" : "Generate OTP:"}
                   </span>

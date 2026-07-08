@@ -465,18 +465,24 @@ export interface RawPresencePage {
 // RIDER_REACHED → DELIVERED; terminal off-paths FAILED | RTO. (No CREATED;
 // EN_ROUTE renamed to OUT_FOR_DELIVERY.) mapStatus lowercases before lookup.
 const ORDER_STATUS_MAP: Record<string, OrderStatus> = {
-  awaiting_pack_confirm: "To be Packed",   // packing tab (pre-pack)
-  packed:                "Ready",          // to-assign tab
-  assigned:              "Assigned",
-  picked:                "Picked",
-  out_for_delivery:      "Out for Delivery",
-  rider_reached:         "Reached Delivery",
-  delivered:             "Delivered",
-  failed:                "Delivery Attempted",
-  rto:                   "RTO",
-  rto_complete:          "RTO Complete",
-  out_for_pickup:        "Out for Pickup",
-  pickup_completed:      "Pickup Completed",
+  awaiting_pack_confirm:      "To be Packed",   // packing tab (pre-pack)
+  packing_started:            "To be Packed",   // packing tab (pack in progress) — explicit, was fallback
+  // Auto-assign paused/failed → awaiting manual assignment. Displayed as "To be
+  // Packed" (per product decision 2026-07-08) rather than Ready/Assigned. This was
+  // previously only the default fallback for unmapped states; now explicit so the
+  // intent is documented and a future default change can't silently alter it.
+  pending_manual_assignment:  "To be Packed",
+  packed:                     "Ready",              // to-assign tab
+  assigned:                   "Assigned",
+  picked:                     "Picked",
+  out_for_delivery:           "Out for Delivery",
+  rider_reached:              "Reached Delivery",
+  delivered:                  "Delivered",
+  failed:                     "Delivery Attempted",
+  rto:                        "RTO",
+  rto_complete:               "RTO Complete",
+  out_for_pickup:             "Out for Pickup",
+  pickup_completed:           "Pickup Completed",
 };
 
 // Inverse of ORDER_STATUS_MAP for the board's "Select Status" FILTER: the

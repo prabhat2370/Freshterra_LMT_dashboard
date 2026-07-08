@@ -142,12 +142,23 @@ export async function fetchMetrics(storeIdOverride?: string): Promise<DashboardM
   const storeId = storeIdOverride || (await sessionStoreId());
   const shipTotal = async (tab: string) =>
     (await apiRequest<RawShipmentsPage>(
-      `${ENDPOINTS.shipments}${buildQuery({ tab, page: 1, page_size: 1 })}`,
+      `${ENDPOINTS.shipments}${buildQuery({ tab, store_id: storeId || undefined, page: 1, page_size: 1 })}`,
     )).total ?? 0;
-  const breachCount = async (path: string) =>
-    (await apiRequest<{ items?: unknown[] }>(path)).items?.length ?? 0;
+  // Orders-at-Risk (tier1) / Breaches (tier2) KPI counts — from the breach EVENT
+  // endpoints, scoped to the selected store. The endpoints return breach events
+  // across ALL stores, each tagged with store_id, so we filter client-side by
+  // store_id (no store context → full count). ⚠️ The endpoints hard-cap at 100 rows
+  // with no `total` (verified 2026-07-08): the global top-100 window is shared across
+  // stores, so a store's count can under-report once total breach events exceed 100
+  // (e.g. BLR reads 95 because GGN's 5 events consume the other slots). Accurate
+  // counts need a backend `total` / lifted cap — see the "Closed & removed — Gap 4
+  // store-scoping" note in docs/backend-gaps.md (store filter fixed; cap residual).
+  const breachCount = async (path: string) => {
+    const items = (await apiRequest<{ items?: { store_id?: string }[] }>(path)).items ?? [];
+    return storeId ? items.filter((it) => it.store_id === storeId).length : items.length;
+  };
 
-  const [summary, allOrders, doneOrders, tier1, tier2, presence] = await Promise.all([
+  const [summary, allOrders, doneOrders, atRisk, breached, presence] = await Promise.all([
     storeId
       ? apiRequest<RawStoreSummary>(ENDPOINTS.storeSummary(storeId)).catch(() => null)
       : Promise.resolve(null),
@@ -164,19 +175,24 @@ export async function fetchMetrics(storeIdOverride?: string): Promise<DashboardM
   const c = presence?.counts ?? {};
   const derivedCompletion = allOrders > 0 ? Math.round((doneOrders / allOrders) * 100) : 0;
 
-  // PRD shift model — "Active" spans every on-shift location bucket (in_store
-  // idle + out_for_delivery busy + returning), so it stays ≥ Idle. Sourced from
-  // presence (NOT summary.riders.active) so the Active card equals the sum of the
-  // In Store / Busy / Returning rider-panel tabs, which read the same sections.
-  const onShift = (c.in_store ?? 0) + (c.out_for_delivery ?? 0) + (c.returning ?? 0);
+  // PRD shift model — "Active" spans every ON-SHIFT bucket, so the card equals the
+  // sum of the four rider-panel tabs (Available + Assigned + In Route + Returning),
+  // which fetchShiftRiders reads from presence.sections.
+  // ⚠️ The counts object has NO `in_store` key (verified live 2026-07-08) — that's a
+  // legacy/unused bucket; the idle-in-store bucket is `available`, and `assigned`
+  // was omitted entirely. Reading `in_store` made Active/Idle read 0 while the panel
+  // showed riders (Available 1 + Assigned 2 → panel 3, card 0). Use the same keys as
+  // adaptPresenceCounts.
+  const onShift =
+    (c.available ?? 0) + (c.assigned ?? 0) + (c.out_for_delivery ?? 0) + (c.returning ?? 0);
 
   return {
     ordersToday:    s?.created ?? 0,
     completionPct:  s?.completion_rate != null ? Math.round(s.completion_rate * 100) : derivedCompletion,
-    ordersAtRisk:   tier1,
-    breaches:       tier2,
+    ordersAtRisk:   atRisk,
+    breaches:       breached,
     activeRiders:   onShift,
-    idleRiders:     c.in_store ?? 0,
+    idleRiders:     c.available ?? 0,   // idle = on-shift, in-geofence, no active orders
     inactiveRiders: (c.other ?? 0) + (c.location_issue ?? 0),
   };
 }

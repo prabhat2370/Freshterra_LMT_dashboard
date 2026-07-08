@@ -265,6 +265,12 @@ export function DashboardView({
       cell: (o) => (
         <Link
           href={`/orders/${encodeURIComponent(o.shipmentId ?? o.id)}`}
+          // FRES-796: disable route prefetch. App Router prefetches every in-view
+          // <Link> target, and /orders/[id]'s server component runs fetchOrderById
+          // → GET /shipments/:id — so each visible row silently fired a per-shipment
+          // detail call. prefetch={false} makes the list issue only its own 2 calls;
+          // the detail fetch happens on click (row/link), which is the intended UX.
+          prefetch={false}
           onClick={(e) => e.stopPropagation()}
           className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] hover:underline"
         >
