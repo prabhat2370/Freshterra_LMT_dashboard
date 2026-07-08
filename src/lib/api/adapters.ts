@@ -467,11 +467,10 @@ export interface RawPresencePage {
 const ORDER_STATUS_MAP: Record<string, OrderStatus> = {
   awaiting_pack_confirm:      "To be Packed",   // packing tab (pre-pack)
   packing_started:            "To be Packed",   // packing tab (pack in progress) — explicit, was fallback
-  // Auto-assign paused/failed → awaiting manual assignment. Displayed as "To be
-  // Packed" (per product decision 2026-07-08) rather than Ready/Assigned. This was
-  // previously only the default fallback for unmapped states; now explicit so the
-  // intent is documented and a future default change can't silently alter it.
-  pending_manual_assignment:  "To be Packed",
+  // Auto-assign paused/failed → awaiting manual assignment. Mapped to "Ready"
+  // (FRES-797, product decision 2026-07-08: Mohit/Subham) — same as PACKED, so both
+  // To-Assign sub-states show "Ready" and are assignable (Ready ∈ ASSIGNABLE_STATUSES).
+  pending_manual_assignment:  "Ready",
   packed:                     "Ready",              // to-assign tab
   assigned:                   "Assigned",
   picked:                     "Picked",

@@ -284,6 +284,12 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
       cell: (row) => (
         <Link
           href={`/orders/${encodeURIComponent(row.orderId)}`}
+          // FRES-796: disable route prefetch. App Router prefetches every in-view
+          // <Link> target, and /orders/[id]'s server component runs fetchOrderById
+          // → GET /shipments/:id — so each order row in this rider's table silently
+          // fired a per-order detail call. prefetch={false} defers that fetch to the
+          // click, matching the dashboard listing fix.
+          prefetch={false}
           // Caption / Manrope Regular 12px / 140% / #0D3D9A per Figma.
           className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         >
