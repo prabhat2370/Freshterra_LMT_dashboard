@@ -163,8 +163,12 @@ export function SignInView() {
       // Cookies are set server-side — refresh the client session cache, then go.
       reloadSession();
       // E-36: return to the originally-requested page when we have a safe one.
+      // NOTE: no router.refresh() here — router.push() to /dashboard already does a
+      // fresh server render that reads the just-set auth cookies, so a refresh only
+      // duplicated the whole /dashboard fetch chain (push → /dashboard → redirect to
+      // ?storeId= → fetch; refresh repeated it). reloadSession() covers the client
+      // session cache. (Refresh would only be needed if we stayed on the same route.)
       router.push(returnToRef.current ?? "/dashboard");
-      router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
