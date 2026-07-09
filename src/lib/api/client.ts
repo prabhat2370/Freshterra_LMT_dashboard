@@ -11,6 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { ENDPOINTS } from "./endpoints";
+import { apiLog } from "@/lib/logger";
 import {
   getAccessToken,
   getRefreshToken,
@@ -81,10 +82,14 @@ async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
  * the caller handles a non-OK status. Returns the body as a Blob.
  */
 export async function fetchBlob(path: string): Promise<Blob> {
+  const started = Date.now();
+  apiLog.request("GET", path);
   const res = await rawFetch(path);
   if (!res.ok) {
+    apiLog.error("GET", path, Date.now() - started, `HTTP ${res.status}`);
     throw new ApiError("EXPORT_FAILED", res.status, `Export failed (${res.status}).`);
   }
+  apiLog.success("GET", path, res.status, Date.now() - started);
   return res.blob();
 }
 
@@ -97,8 +102,11 @@ async function refreshSession(): Promise<boolean> {
   if (!refreshToken) return false;
 
   refreshInFlight = (async () => {
+    const path = ENDPOINTS.authRefresh;
+    const started = Date.now();
+    apiLog.request("POST", path, JSON.stringify({ refreshToken })); // refreshToken redacted by logger
     try {
-      const res = await fetch(`${API_BASE_URL}${ENDPOINTS.authRefresh}`, {
+      const res = await fetch(`${API_BASE_URL}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken }),
@@ -108,12 +116,15 @@ async function refreshSession(): Promise<boolean> {
       if (!res.ok || !data?.accessToken) {
         // Refresh rejected → the session is over. Mark it 'expired' so the guard
         // can route to /signin with the right message (C-24).
+        apiLog.error("POST", path, Date.now() - started, `refresh rejected (${res.status})`);
         clearSession("expired");
         return false;
       }
+      apiLog.success("POST", path, res.status, Date.now() - started);
       setSession(data.accessToken, data.refreshToken ?? refreshToken);
       return true;
-    } catch {
+    } catch (e) {
+      apiLog.error("POST", path, Date.now() - started, e);
       clearSession("expired");
       return false;
     } finally {
@@ -154,6 +165,13 @@ async function unwrap<T>(res: Response): Promise<T> {
  * timeout) into a stable ApiError("NETWORK") instead of a raw TypeError (B-17).
  */
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  // Centralized API logging (DEV only — see logger.ts). Covers EVERY endpoint,
+  // since all JSON calls funnel through here. Logs method/path/body on the way
+  // out, status+duration on success, and the error+duration on failure.
+  const method = init?.method ?? "GET";
+  const started = Date.now();
+  apiLog.request(method, path, init?.body);
+
   // C-22: if the token is already past (near) expiry, refresh before firing so
   // we don't waste a guaranteed-401 round trip.
   if (isSessionExpired() && getRefreshToken()) {
@@ -166,10 +184,19 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
       const ok = await refreshSession();
       if (ok) res = await rawFetch(path, init);
     }
-  } catch {
+  } catch (e) {
+    apiLog.error(method, path, Date.now() - started, e);
     throw new ApiError("NETWORK", 0, "Unable to connect. Please check your connection and try again.");
   }
-  return unwrap<T>(res);
+  try {
+    const data = await unwrap<T>(res);
+    apiLog.success(method, path, res.status, Date.now() - started);
+    return data;
+  } catch (e) {
+    // Non-success envelope → ApiError from unwrap (e.g. VALIDATION_FAILED, 403).
+    apiLog.error(method, path, Date.now() - started, e);
+    throw e;
+  }
 }
 
 /** Build a `?a=1&b=2` query string, skipping empty/undefined/null values.
