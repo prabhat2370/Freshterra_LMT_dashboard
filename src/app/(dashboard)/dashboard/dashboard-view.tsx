@@ -218,6 +218,30 @@ export function DashboardView({
   // Reset the rider-panel pager when the tab or its client filters change.
   useEffect(() => { setRiderPage(1); }, [riderTab, riderBusySearch, riderEtaFilter]);
 
+  // ── FRES-812: auto-poll the Deliveries board every 2 minutes ───────────────
+  // Client feedback: the board should refresh on its own so dispatchers see
+  // near-real-time data without navigating. router.refresh() re-runs the server
+  // page with the SAME URL → re-fetches all board data (orders/metrics/riders/
+  // auto-assign) and reconciles it into props, preserving filters, scroll, open
+  // drawers and local input state — the same mechanism the mutation handlers
+  // already use. We skip a tick when the tab is backgrounded (no point polling an
+  // unseen tab) or when the user is mid-action — a navigation/refresh is already
+  // in flight (isPending), or the reassign / auto-assign confirm dialog is open —
+  // so a refresh can't yank data out from under them. A ref holds the latest
+  // skip-state so the 2-min timer isn't reset every time a filter changes.
+  const pollSkipRef = useRef(false);
+  useEffect(() => {
+    pollSkipRef.current = isPending || reassignOrder !== null || pendingToggle !== null;
+  }, [isPending, reassignOrder, pendingToggle]);
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (pollSkipRef.current) return;
+      startTransition(() => router.refresh());
+    }, 120_000);
+    return () => clearInterval(id);
+  }, [router]);
+
   // Orders CSV export (B8) — server returns the CURRENT filtered/tab view.
   const [exporting, setExporting] = useState(false);
   const handleExportOrders = async () => {
