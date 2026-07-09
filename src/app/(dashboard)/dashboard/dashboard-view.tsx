@@ -69,11 +69,16 @@ import { setSelectedStore } from "@/lib/selected-store";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
 import { FilterSelect } from "@/app/(dashboard)/riders/roster-filters";
 
-// Status options for the "Select Status" filter — derived from the canonical
-// OrderStatus values that actually appear in the dataset.
+// Status options for the "Select Status" filter. Restricted to the states the
+// shipments API actually accepts for its `state=` query param (verified live
+// 2026-07-09): AWAITING_PACK_CONFIRM | PACKED | ASSIGNED | PICKED |
+// OUT_FOR_DELIVERY | DELIVERED | FAILED | RTO. "Pickup Completed" was removed —
+// it has no filterable API state (PICKUP_COMPLETED is not in the enum), so
+// selecting it sent an invalid state= and the API rejected it with
+// VALIDATION_FAILED, silently emptying the board.
 const STATUS_FILTER_OPTIONS: OrderStatus[] = [
   "To be Packed", "Ready", "Assigned", "Out for Delivery",
-  "Delivery Attempted", "Delivered", "RTO", "Pickup Completed",
+  "Delivery Attempted", "Delivered", "RTO",
 ];
 
 // PRD Epic 12: assign/reassign is only valid pre-dispatch — Ready (→ Assign) and
