@@ -29,6 +29,7 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 
 import { StatCard } from "@/components/dashboard/stat-card";
+import { AutoRefresh } from "@/components/dashboard/auto-refresh";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
 import { Card } from "@/components/ui/card";
@@ -376,6 +377,8 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
 
   return (
     <main className="min-h-0 flex-1 overflow-auto bg-grey-100 px-6 py-4">
+      {/* FRES-812: 2-min background poll; paused during an attendance edit / store change. */}
+      <AutoRefresh paused={attendanceOpen || changingStore} />
       {/* ── Region 3: KPI strip — 3 cards (§5.5 CORRECTED from 2) ──────────── */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard label="Total Deliveries" value={rider.totalDeliveries} className="h-[81px]" />

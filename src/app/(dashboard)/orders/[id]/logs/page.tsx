@@ -26,6 +26,7 @@
 import { notFound } from "next/navigation";
 
 import { fetchOrderById, fetchOrderLogs } from "@/lib/services";
+import { AutoRefresh } from "@/components/dashboard/auto-refresh";
 import { LogsClient } from "./logs-client";
 
 // Next.js 16 App Router: dynamic route params are a Promise.
@@ -46,5 +47,11 @@ export default async function OrderLogsPage({ params }: OrderLogsPageProps) {
   const shipmentId = order.shipmentId ?? id;
   const logs = await fetchOrderLogs(shipmentId);
 
-  return <LogsClient orderId={shipmentId} logs={logs} />;
+  return (
+    <>
+      {/* FRES-812: 2-min background poll — keeps the order event timeline current. */}
+      <AutoRefresh />
+      <LogsClient orderId={shipmentId} logs={logs} />
+    </>
+  );
 }

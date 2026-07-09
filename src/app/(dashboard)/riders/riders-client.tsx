@@ -18,6 +18,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
+import { AutoRefresh } from "@/components/dashboard/auto-refresh";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { DataTable, type ColumnDef } from "@/components/dashboard/data-table";
@@ -244,6 +245,8 @@ export function RidersClient({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {/* FRES-812: 2-min background poll; paused while a reassign/attendance drawer is open. */}
+      <AutoRefresh paused={reassignOpen || attendanceOpen} />
       <TopBar
         variant="page"
         title="Riders management"

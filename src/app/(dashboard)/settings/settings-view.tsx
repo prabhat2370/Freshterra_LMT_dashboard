@@ -40,6 +40,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
+import { AutoRefresh } from "@/components/dashboard/auto-refresh";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -301,6 +302,9 @@ export function SettingsView({ initialSettings, canEdit = true, storeList = [], 
 
   return (
     <>
+      {/* FRES-812: 2-min background poll. Paused while the form is dirty so a
+          refresh can't reset the baseline under the user's unsaved edits. */}
+      <AutoRefresh paused={dirty} />
       {/* §5.7 region 2: detail TopBar — back + title, plus the shared store switcher
           (Settings is store-scoped via ?storeId=) and logout, matching the board. */}
       <TopBar

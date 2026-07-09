@@ -23,6 +23,7 @@ import { notFound } from "next/navigation";
 import { AlertCircle, ArrowRight, CheckCircle } from "lucide-react";
 
 import { TopBar } from "@/components/dashboard/shell/TopBar";
+import { AutoRefresh } from "@/components/dashboard/auto-refresh";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { OrderActions } from "./order-actions";
 import { ReturnOtp } from "./return-otp";
@@ -58,6 +59,9 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
 
   return (
     <>
+      {/* FRES-812: 2-min background poll (order status/timeline stay current).
+          Confirm dialogs live in <OrderActions> and keep their state across a refresh. */}
+      <AutoRefresh />
       {/* §5.2 TopBar (detail variant) — back → /dashboard, title = order id,
           badges = monitoring + status. Sidebar/main shell come from the layout. */}
       <TopBar
