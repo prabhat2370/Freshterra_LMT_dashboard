@@ -584,7 +584,7 @@ export function DashboardView({
 
           {/* Riders heading → cross-link to Rider management. */}
           <div className="shrink-0 px-4 pb-3 pt-0">
-            <Link href="/riders" className="text-[16px] font-bold leading-[20px] tracking-[0px] text-black hover:underline">
+            <Link href="/riders" prefetch={false} className="text-[16px] font-bold leading-[20px] tracking-[0px] text-black hover:underline">
               Riders
             </Link>
           </div>

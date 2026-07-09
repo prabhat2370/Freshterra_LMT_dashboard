@@ -160,6 +160,15 @@ export function AppSidebar({
               <li key={href}>
                 <Link
                   href={href}
+                  // FRES-796 follow-up: disable route prefetch on the nav rail. The
+                  // sidebar is on EVERY dashboard page and its links are always
+                  // in-viewport, so App Router prefetched Dashboard + Riders +
+                  // Settings on every load/refresh — and each target is a server
+                  // component, so the prefetch silently ran that route's full data
+                  // fetch set (metrics/orders/riders/store list/…) in the background.
+                  // prefetch={false} defers the fetch to an actual click, so landing
+                  // on a page only fires that page's own calls.
+                  prefetch={false}
                   aria-current={active ? "page" : undefined}
                   title={label}
                   // After a MOUSE click the link keeps :focus, and focus-within

@@ -107,6 +107,11 @@ export function TopBar({
           backHref ? (
             <Link
               href={backHref}
+              // FRES-796 follow-up: prefetch={false}. This back link is on every
+              // detail/log page and its target (list or parent detail) is a
+              // server component, so prefetch ran that route's data fetches in the
+              // background on every detail view. Defer to the click.
+              prefetch={false}
               aria-label="Go back"
               className={cn(
                 "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm",

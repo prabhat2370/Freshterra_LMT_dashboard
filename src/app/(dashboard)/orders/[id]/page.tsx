@@ -318,7 +318,11 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
                 variant="outline"
                 className="h-10 w-full rounded-[6px] border-brand-500 px-4 font-bold text-brand-500 hover:bg-brand-50"
               >
-                <Link href={`/orders/${encodeURIComponent(order.shipmentId ?? order.id)}/logs`}>
+                {/* FRES-796 follow-up: prefetch={false} — the logs route is a
+                    server component that fetches the order's log history; prefetch
+                    fired that call on every order-detail view even when the user
+                    never opened logs. Defer it to the click. */}
+                <Link prefetch={false} href={`/orders/${encodeURIComponent(order.shipmentId ?? order.id)}/logs`}>
                   Detail Log
                   <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
                 </Link>
