@@ -66,7 +66,8 @@ import { cn } from "@/lib/utils";
 
 export interface SettingsViewProps {
   initialSettings: DispatchSettings;
-  /** lm_store_manager | lm_ops_admin may edit; other roles get a read-only view. */
+  /** FRES-805: ONLY lm_ops_admin may edit; all other roles (incl. lm_store_manager)
+   *  get a read-only view. */
   canEdit?: boolean;
   /** Stores for the navbar store switcher (same store filter as Deliveries/Riders). */
   storeList?: RawStoreListItem[];

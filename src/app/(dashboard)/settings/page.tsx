@@ -43,11 +43,12 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   // No token at all → not authenticated; bounce to sign-in.
   if (!token) redirect("/signin?returnTo=/settings");
 
-  // PRD: only lm_store_manager and lm_ops_admin can EDIT settings. Other roles
-  // (dispatcher, operations_manager, support_viewer) get a READ-ONLY view — the
-  // cross-cutting "Dispatcher = settings read-only" rule — rather than a redirect
-  // (was: hard redirect to /dashboard for everyone but manager/admin).
-  const canEdit = role === "lm_store_manager" || role === "lm_ops_admin";
+  // FRES-805 (client/product decision 2026-07-08): ONLY lm_ops_admin may EDIT
+  // settings — including the Value Based OTP amount. Every other role
+  // (lm_store_manager, dispatcher, operations_manager, support_viewer) gets a
+  // READ-ONLY view rather than a redirect. (Previously lm_store_manager could
+  // also edit; product narrowed edit access to admin only.)
+  const canEdit = role === "lm_ops_admin";
 
   const sp = await searchParams;
   const storeId = (Array.isArray(sp.storeId) ? sp.storeId[0] : sp.storeId) ?? "";
