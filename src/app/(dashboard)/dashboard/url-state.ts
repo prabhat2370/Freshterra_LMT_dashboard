@@ -10,7 +10,7 @@
 import type { OrderFilters, OrderTab, RiderShiftTab } from "@/types/dashboard";
 import { DEFAULT_FILTERS } from "@/types/dashboard";
 
-const ORDER_TABS: OrderTab[] = ["Packing", "To Assign", "In Progress", "Done", "All"];
+const ORDER_TABS: OrderTab[] = ["Packing", "To Assign", "In Progress", "Done", "Return", "All"];
 const RIDER_TABS: RiderShiftTab[] = ["Available", "Assigned", "In Route", "Returning"];
 const PAGE_SIZES = [20, 50, 100];
 

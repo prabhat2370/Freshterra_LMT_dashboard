@@ -552,6 +552,12 @@ export const ORDER_TAB_API: Record<string, string> = {
   "To Assign":   "to-assign",
   "In Progress": "in-progress",
   "Done":        "done",
+  // ⏳ Backend not live yet: GET /shipments currently rejects tab=return (422 —
+  // enum is packing|to-assign|in-progress|done|all). Wired ahead so the tab works
+  // the moment the API adds `return`. Until then, selecting Return 422s → the
+  // fetch's .catch(()=>null) degrades to an empty board (no crash). See
+  // docs/backend-gaps.md "Return tab".
+  "Return":      "return",
   "All":         "all",
 };
 
@@ -846,7 +852,7 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
 // API value (raw.tab) → which TabCounts slot the response total belongs to.
 const TAB_COUNT_SLOT: Record<string, keyof TabCounts> = {
   packing: "packing", "to-assign": "toAssign", "in-progress": "inProgress",
-  done: "done", all: "all",
+  done: "done", return: "return", all: "all",
 };
 
 export function adaptShipmentsPage(raw: RawShipmentsPage): OrdersResponse {
@@ -854,7 +860,7 @@ export function adaptShipmentsPage(raw: RawShipmentsPage): OrdersResponse {
   // No summary/tab-count endpoint (§6 #1) — the response carries only THIS tab's
   // total. Fill that tab's slot; each other tab populates once visited (its count
   // is always real, never wrong).
-  const tabCounts: TabCounts = { packing: 0, toAssign: 0, inProgress: 0, done: 0, all: 0 };
+  const tabCounts: TabCounts = { packing: 0, toAssign: 0, inProgress: 0, done: 0, return: 0, all: 0 };
   const slot = raw.tab ? TAB_COUNT_SLOT[raw.tab] : undefined;
   if (slot) tabCounts[slot] = total;
   return {
@@ -871,6 +877,7 @@ export interface RawShipmentsSummary {
   to_assign?: number;
   in_progress?: number;
   done?: number;
+  return?: number;   // ⏳ pending backend — field name to confirm when /summary adds it
   all?: number;
 }
 
@@ -880,6 +887,7 @@ export function adaptShipmentsSummary(raw: RawShipmentsSummary): TabCounts {
     toAssign:   raw.to_assign ?? 0,
     inProgress: raw.in_progress ?? 0,
     done:       raw.done ?? 0,
+    return:     raw.return ?? 0,   // 0 until backend provides it → tab shows "Return (0)"
     all:        raw.all ?? 0,
   };
 }

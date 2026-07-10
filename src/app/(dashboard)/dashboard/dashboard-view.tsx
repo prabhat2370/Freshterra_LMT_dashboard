@@ -277,6 +277,9 @@ export function DashboardView({
     { label: "To Assign",   count: tabCounts?.toAssign   ?? 0 },
     { label: "In Progress", count: tabCounts?.inProgress ?? 0 },
     { label: "Done",        count: tabCounts?.done       ?? 0 },
+    // Return tab: wired to tab=return; shows return shipments once the backend
+    // adds support (currently 422 → empty board, count 0). See docs/backend-gaps.md.
+    { label: "Return",      count: tabCounts?.return     ?? 0 },
     { label: "All",         count: tabCounts?.all        ?? 0 },
   ];
 

@@ -23,7 +23,7 @@ export type OrderStatus =
   | "On Track"
   | "At Risk";
 
-export type OrderTab      = "Packing" | "To Assign" | "In Progress" | "Done" | "All";
+export type OrderTab      = "Packing" | "To Assign" | "In Progress" | "Done" | "Return" | "All";
 export type RiderShiftTab = "Available" | "Assigned" | "In Route" | "Returning";
 
 // ─── API Response Shapes ──────────────────────────────────────────────────────
@@ -47,6 +47,7 @@ export interface TabCounts {
   toAssign:   number;
   inProgress: number;
   done:       number;
+  return:     number;   // ⏳ pending backend: /shipments/summary return count (see docs/backend-gaps.md)
   all:        number;
 }
 
