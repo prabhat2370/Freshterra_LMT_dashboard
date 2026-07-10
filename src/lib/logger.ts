@@ -68,11 +68,21 @@ export const apiLog = {
     }
   },
 
-  /** Log a failed request (network error or non-success envelope) + duration. */
+  /** Log a failed request (network error or non-success envelope) + duration.
+   *  Uses console.log (NOT console.error): Next.js's dev error overlay intercepts
+   *  console.error — including server-side ones it pipes to the browser — and pops
+   *  full-screen. These API errors are HANDLED by callers (caught / redirect on
+   *  401), so surfacing them as an overlay is noise. Log a concise summary
+   *  (code/status/message) rather than the raw Error so no stack-trace dump. */
   error(method: string, path: string, ms: number, err: unknown): void {
     if (!LOG_ENABLED) return;
     try {
-      console.error(`[API ✗] ${method} ${path} failed in ${ms}ms`, err);
+      const e = err as { code?: string; status?: number; message?: string } | null;
+      const summary =
+        e && (e.code || e.status)
+          ? `${e.code ?? "ERROR"} (${e.status ?? "?"}): ${e.message ?? ""}`.trim()
+          : String((e && e.message) ?? err);
+      console.log(`[API ✗] ${method} ${path} failed in ${ms}ms — ${summary}`);
     } catch {
       /* noop */
     }
