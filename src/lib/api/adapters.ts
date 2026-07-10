@@ -297,7 +297,8 @@ export interface RawShipmentDetail {
 export interface RawRiderShipment {
   shipment_id: string;
   saleor_order_id: string;
-  erp_delivery_note?: string;
+  delivery_note?: string | null;       // ERP DN (live payload field) — matches the board
+  erp_delivery_note?: string;          // tolerated alias for the same field
   state: string;
   store_id: string;
   delivery_address_line1: string;
@@ -1049,6 +1050,7 @@ export function adaptRiderShipment(raw: RawRiderShipment): RiderCurrentOrder {
   const dateIso = raw.delivered_at ?? raw.assigned_at ?? raw.created_at;
   return {
     orderId:  raw.shipment_id,   // UUID — matches the /orders/[id] route key
+    deliveryNote: raw.delivery_note ?? raw.erp_delivery_note ?? undefined,  // same source as the board
     location: [raw.delivery_address_line1, raw.delivery_address_pincode]
       .filter(Boolean)
       .join(" "),

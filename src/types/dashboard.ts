@@ -399,6 +399,7 @@ export interface RiderRosterMetrics {
 /** A single current order shown in the rider-detail "Orders" sub-table */
 export interface RiderCurrentOrder {
   orderId:  string;
+  deliveryNote?: string;   // ERP DN shown in the "Delivery Note" column (same as the board); #XXXX fallback
   location: string;        // delivery address — retained for reference (no longer a column)
   date:     string;
   dateDay:  string;        // IST day (YYYY-MM-DD) of `date`, "" if none — used by the date filter

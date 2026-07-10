@@ -294,7 +294,8 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
           // Caption / Manrope Regular 12px / 140% / #0D3D9A per Figma.
           className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         >
-          #{row.orderId.slice(-4).toUpperCase()}
+          {/* Match the Dashboard board: show the ERP delivery note, #XXXX fallback. */}
+          {row.deliveryNote ?? `#${row.orderId.slice(-4).toUpperCase()}`}
         </Link>
       ),
     },
