@@ -1,28 +1,5 @@
 "use client";
 
-/**
- * DataTable<T> — generic table built on ui/table primitives.
- *
- * Spec refs: §3 (DataTable ⚑, BUILD, used by screens 1/5/6), §5.1 (Express Hub
- * orders table: column header row + inline filter row + sticky header + green
- * scrollbar + pagination footer), §5.4 (Rider management roster: different cols,
- * different badge family, select filters, pagination), §5.5 (rider-detail orders
- * sub-table).
- *
- * Must express BOTH the Express Hub orders table and the Rider management roster:
- *  - typed column defs (header, cell renderer, width, align)
- *  - row click handler
- *  - sticky header (opt-in)
- *  - loading / empty slots
- *  - optional inline filter row (rendered between header and body)
- *  - pagination slot (footer)
- *  - optional client-side sort PER COLUMN — OFF by default. §5 designs no sort
- *    affordance on either table (filters are server query params, §3/§5), so this
- *    is opt-in only and never invented.
- *
- * Constraints: built on ui/table (no raw <table>), tokens only, a11y (th scope,
- * caption/aria-label, keyboard-accessible rows).
- */
 
 import * as React from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
@@ -37,22 +14,12 @@ import { cn } from "@/lib/utils";
 
 export type ColumnAlign = "left" | "center" | "right";
 
-/** One column definition for DataTable<T>. */
 export interface ColumnDef<T> {
-  /** Stable key (used for React keys + sort identity). */
   id: string;
-  /** Header label or node (14px bold per §5.1). */
   header: React.ReactNode;
-  /** Cell renderer. Receives the row and its index. */
   cell: (row: T, rowIndex: number) => React.ReactNode;
-  /** Fixed column width, e.g. "143px" or "20%". */
   width?: string;
-  /** Text alignment for header + cells. Default "left". */
   align?: ColumnAlign;
-  /**
-   * Enables client-side sort on this column when `sortable` (table-level) is on.
-   * `accessor` returns the comparable value; defaults to no sort if omitted.
-   */
   accessor?: (row: T) => string | number;
 }
 
@@ -67,71 +34,31 @@ type SortDir = "asc" | "desc";
 export interface DataTableProps<T> {
   columns: ColumnDef<T>[];
   rows: T[];
-  /** Stable key per row. */
   getRowId: (row: T, index: number) => string;
-  /** Row click → row detail navigation (§5.1 order row, §5.4 rider row). */
   onRowClick?: (row: T) => void;
 
-  /** Sticky header on vertical scroll (§5.1 table scrolls under fixed header). */
   stickyHeader?: boolean;
 
-  /**
-   * Inline filter row rendered as a second header row (§5.1/§5.4 search/date/
-   * select inputs). One node per column; pass `null` for columns with no filter.
-   * Caller owns the inputs + filter state (filters are server query params, §3).
-   */
   filterRow?: (React.ReactNode | null)[];
 
-  /** Footer slot for the Pagination control (§5.1/§5.4 "Page ◄ [1] ► 10▾"). */
   pagination?: React.ReactNode;
 
-  /** Loading slot — replaces the body. Defaults to "Loading…" (§6: built page). */
   loading?: boolean;
   loadingSlot?: React.ReactNode;
-  /** Empty slot — shown when !loading && rows.length === 0. */
   emptySlot?: React.ReactNode;
 
-  /**
-   * Opt-in client-side sort. OFF by default (no sort designed in §5). When true,
-   * columns with an `accessor` get clickable headers with asc/desc toggle.
-   */
   sortable?: boolean;
 
-  /** a11y: accessible name for the table (one of caption/ariaLabel required). */
   ariaLabel?: string;
-  /** a11y: visible caption (overrides ariaLabel if both given). */
   caption?: React.ReactNode;
 
-  /** Extra classes on the scroll container. */
   className?: string;
-  /**
-   * When true, DataTable sizes to its content height instead of filling its
-   * container. Use on full-page tables (Riders roster) to avoid an empty gap
-   * between the last row and pagination. The parent is responsible for overflow.
-   */
   shrinkToFit?: boolean;
-  /**
-   * When true, hides the custom horizontal scrollbar track. Use on embedded
-   * sub-tables that never overflow horizontally (e.g. rider-detail orders).
-   */
   hideScrollbar?: boolean;
-  /**
-   * Fixed body-row height in px. Defaults to 42. Set to keep rows uniform when a
-   * cell can wrap to multiple lines (e.g. the attendance "Reason" column).
-   */
   rowHeightPx?: number;
-  /**
-   * Fixed column-header row height in px. When set, header cells use this height
-   * with tight vertical padding (keeps a multi-line header — e.g. "Hours Worked
-   * (Excluding Break)" — from stretching the header row). Default: auto (py-3).
-   */
   headerHeightPx?: number;
 }
 
-/**
- * Generic, fully-typed table. Express Hub and Rider management are both just a set
- * of ColumnDefs + a filterRow + a pagination node over this component.
- */
 export function DataTable<T>({
   columns,
   rows,
@@ -154,7 +81,6 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const [sort, setSort] = React.useState<{ id: string; dir: SortDir } | null>(null);
 
-  // ── Custom scrollbar (Figma: 7px track / 5px thumb / brand-50 / brand-800) ──
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = React.useState({ w: 214, x: 0 });
   const dragRef = React.useRef<{ startX: number; startThumbX: number; trackW: number; thumbW: number } | null>(null);
@@ -215,7 +141,7 @@ export function DataTable<T>({
     setSort((prev) => {
       if (prev?.id !== id) return { id, dir: "asc" };
       if (prev.dir === "asc") return { id, dir: "desc" };
-      return null; // third click clears
+      return null;
     });
   };
 
@@ -243,7 +169,6 @@ export function DataTable<T>({
               stickyHeader && "sticky top-0 z-10 [&_th]:bg-card [&_td]:bg-card",
             )}
           >
-            {/* Column header row (14px bold, §5.1) */}
             <TableRow className="hover:bg-transparent">
               {columns.map((col) => {
                 const align = col.align ?? "left";
@@ -295,7 +220,6 @@ export function DataTable<T>({
               })}
             </TableRow>
 
-            {/* Inline filter row (§5.1/§5.4) — optional */}
             {filterRow ? (
               <TableRow className="hover:bg-transparent">
                 {columns.map((col, i) => (
@@ -333,7 +257,6 @@ export function DataTable<T>({
                   <TableRow
                     key={getRowId(row, rowIndex)}
                     onClick={clickable ? () => onRowClick!(row) : undefined}
-                    // Keyboard access for clickable rows (a11y).
                     {...(clickable
                       ? {
                           role: "button" as const,
@@ -375,11 +298,9 @@ export function DataTable<T>({
             )}
           </TableBody>
         </table>
-        </div>{/* end inner scroll div */}
-      </div>{/* end outer clip wrapper */}
+        </div>
+      </div>
 
-      {/* Custom scrollbar — track 7px / thumb 5px, min-width 214px (Figma spec).
-          Hidden on embedded sub-tables that never overflow (hideScrollbar). */}
       {hideScrollbar ? null : (
         <div className="relative h-[7px] w-full shrink-0 rounded-[3px] bg-brand-50">
           <div
@@ -390,7 +311,6 @@ export function DataTable<T>({
         </div>
       )}
 
-      {/* Pagination footer slot (§5.1/§5.4) */}
       {pagination ? <div className="shrink-0">{pagination}</div> : null}
     </div>
   );

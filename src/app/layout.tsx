@@ -2,14 +2,12 @@ import type { Metadata } from "next";
 import { Manrope, Roboto } from "next/font/google";
 import "./globals.css";
 
-// Manrope — primary dashboard font (Figma spec)
 const manrope = Manrope({
   subsets: ["latin"],
   variable: "--font-manrope",
   weight: ["400", "500", "600", "700"],
 });
 
-// Roboto — used for pagination count selector (Figma spec)
 const roboto = Roboto({
   subsets: ["latin"],
   variable: "--font-roboto",

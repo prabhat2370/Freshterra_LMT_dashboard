@@ -1,18 +1,5 @@
 "use client";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Deliveries board — CLIENT view (URL-driven SSR).
-//
-// All board DATA arrives as props from the server page (page.tsx). This component
-// only renders + drives navigation: every filter / tab / pagination / store change
-// calls router.push("/dashboard?…") (wrapped in useTransition for a pending state),
-// which re-runs the server fetch. Text filters (order / address) navigate on Enter.
-// Mutations (auto-assign toggle, reassign) stay client and call router.refresh().
-//
-// Client-only state that is NOT in the URL: the rider panel's search / ETA / page
-// (client-side slicing of the fetched rider list — the API has no rider-search
-// param) and the cosmetic KPI-card highlight.
-// ─────────────────────────────────────────────────────────────────────────────
 
 import { useState, useEffect, useCallback, useRef, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -70,25 +57,16 @@ import { setSelectedStore } from "@/lib/selected-store";
 import { ReassignRiderDrawer } from "@/app/(dashboard)/riders/reassign-rider-drawer";
 import { FilterSelect } from "@/app/(dashboard)/riders/roster-filters";
 
-// Status options for the "Select Status" filter. Restricted to the states the
-// shipments API actually accepts for its `state=` query param (verified live
-// 2026-07-09): AWAITING_PACK_CONFIRM | PACKED | ASSIGNED | PICKED |
-// OUT_FOR_DELIVERY | DELIVERED | FAILED | RTO. "Pickup Completed" was removed —
-// it has no filterable API state (PICKUP_COMPLETED is not in the enum), so
-// selecting it sent an invalid state= and the API rejected it with
-// VALIDATION_FAILED, silently emptying the board.
 const STATUS_FILTER_OPTIONS: OrderStatus[] = [
   "To be Packed", "Ready", "Assigned", "Out for Delivery",
   "Delivery Attempted", "Delivered", "RTO",
 ];
 
-// PRD Epic 12: assign/reassign is only valid pre-dispatch — Ready (→ Assign) and
-// Assigned (→ Reassign). The row Action menu is hidden for any other lifecycle state.
 const ASSIGNABLE_STATUSES: readonly OrderStatus[] = ["Ready", "Assigned"];
 
 interface DashboardViewProps {
-  filters:           OrderFilters;           // parsed from the URL by the server page
-  riderTab:          RiderShiftTab;           // rider panel tab (URL-driven)
+  filters:           OrderFilters;
+  riderTab:          RiderShiftTab;
   ordersData:        OrdersResponse | null;
   metrics:           DashboardMetrics | null;
   ridersData:        RidersResponse | null;
@@ -97,9 +75,6 @@ interface DashboardViewProps {
   autoAssignEnabled: boolean;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// VIEW
-// ─────────────────────────────────────────────────────────────────────────────
 
 export function DashboardView({
   filters,
@@ -114,14 +89,8 @@ export function DashboardView({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  // Rider-panel tab is CLIENT state, not URL-driven: switching In Store / Busy /
-  // Returning must NOT navigate (that re-runs the server page and reloads the
-  // orders table). The server returns all three buckets (ridersData.sections) in
-  // one fetch, so the tab switch just re-slices the data locally. Initialised from
-  // the URL-parsed value so a deep-link / reload still opens the right tab.
   const [riderTab, setRiderTab] = useState<RiderShiftTab>(initialRiderTab);
 
-  // ── URL navigation (replaces the old setFilters/state) ─────────────────────
   const pushState = useCallback(
     (f: OrderFilters, rt: RiderShiftTab) => {
       const qs = buildDashboardQuery(f, rt);
@@ -129,7 +98,6 @@ export function DashboardView({
     },
     [router],
   );
-  // Mirrors the old setFilter: any change except `page` resets back to page 1.
   const setFilter = useCallback(
     <K extends keyof OrderFilters>(key: K, value: OrderFilters[K]) => {
       const next: OrderFilters = {
@@ -141,11 +109,8 @@ export function DashboardView({
     },
     [filters, riderTab, pushState],
   );
-  // ── Role gating (client session) ───────────────────────────────────────────
   const [canToggleAutoAssign, setCanToggleAutoAssign] = useState(false);
   const [autoAssignReadOnly,  setAutoAssignReadOnly]  = useState(false);
-  // PRD role gating: Dispatcher + Store Manager + Ops Admin may assign/reassign a
-  // rider; Operations Manager + Support Viewer are view-only (no Action menu).
   const [canAssignRider, setCanAssignRider] = useState(false);
   useEffect(() => {
     const r = loadSession()?.role;
@@ -154,11 +119,9 @@ export function DashboardView({
     setCanAssignRider(r === "lm_dispatcher" || r === "lm_store_manager" || r === "lm_ops_admin");
   }, []);
 
-  // ── Auto-assign toggle (mutation → router.refresh) ─────────────────────────
   const [autoAssign,     setAutoAssign]     = useState(autoAssignEnabled);
   const [autoAssignBusy, setAutoAssignBusy] = useState(false);
   const [pendingToggle,  setPendingToggle]  = useState<boolean | null>(null);
-  // Keep the toggle in sync if the server value changes (e.g. store switch).
   useEffect(() => { setAutoAssign(autoAssignEnabled); }, [autoAssignEnabled]);
 
   const handleToggleAutoAssign = () => setPendingToggle(!autoAssign);
@@ -171,41 +134,34 @@ export function DashboardView({
     try {
       const res = await setAutoAssignEnabledAction(next, filters.storeId || undefined);
       if (!res.ok) {
-        setAutoAssign(!next); // revert
+        setAutoAssign(!next);
         toast.error(res.message || "Couldn't update auto-assignment.");
         return;
       }
       toast.success(next ? "Auto-assignment enabled." : "Auto-assignment paused.");
       startTransition(() => router.refresh());
     } catch {
-      setAutoAssign(!next); // revert
+      setAutoAssign(!next);
       toast.error("Couldn't update auto-assignment.");
     } finally {
       setAutoAssignBusy(false);
     }
   };
 
-  // ── Reassign/Assign rider drawer ───────────────────────────────────────────
   const [reassignOrder, setReassignOrder] = useState<{
     id: string;
     contextLabel: string;
     isReassignment: boolean;
   } | null>(null);
 
-  // ── Rider panel: client-only state (search/ETA/page slice the fetched list) ─
   const [riderPage,       setRiderPage]       = useState(1);
   const [riderPageSize,   setRiderPageSize]   = useState(20);
   const [riderBusySearch, setRiderBusySearch] = useState("");
   const [riderEtaFilter,  setRiderEtaFilter]  = useState("");
 
-  // ── Cosmetic KPI-card highlight (filters nothing; client-only) ─────────────
   const [selectedKpi, setSelectedKpi] = useState<string | null>(null);
   const toggleKpi = (key: string) => setSelectedKpi(prev => (prev === key ? null : key));
 
-  // ── Text-filter inputs: local value + search-as-you-type (FRES-867) ────────
-  // Each input updates its local value immediately; the (navigating) search
-  // commit is debounced so we don't fire a request per keystroke. Enter still
-  // commits instantly.
   const [orderIdInput, setOrderIdInput] = useState(filters.orderId);
   const [addressInput, setAddressInput] = useState(filters.address);
   useEffect(() => { setOrderIdInput(filters.orderId); }, [filters.orderId]);
@@ -213,12 +169,9 @@ export function DashboardView({
   const searchOrderId = useDebouncedCallback((v: string) => setFilter("orderId", v.trim()));
   const searchAddress = useDebouncedCallback((v: string) => setFilter("address", v.trim()));
 
-  // ── Derived values ─────────────────────────────────────────────────────────
   const orders      = ordersData?.orders     ?? [];
   const visibleOrders = orders;
   const tabCounts   = ordersData?.tabCounts;
-  // Slice the current rider tab from the all-buckets payload (client-side switch,
-  // no refetch). Falls back to the server-selected `riders` if `sections` is absent.
   const riderSectionKey = riderTab === "Assigned" ? "assigned" : riderTab === "In Route" ? "inRoute" : riderTab === "Returning" ? "returning" : "available";
   const riders      = ridersData?.sections?.[riderSectionKey] ?? ridersData?.riders ?? [];
   const riderCounts = ridersData?.tabCounts;
@@ -226,20 +179,8 @@ export function DashboardView({
   const totalPages  = Math.max(1, Math.ceil(totalOrders / filters.pageSize));
   const activeStoreId = filters.storeId || storeList[0]?.store_id || "";
 
-  // Reset the rider-panel pager when the tab or its client filters change.
   useEffect(() => { setRiderPage(1); }, [riderTab, riderBusySearch, riderEtaFilter]);
 
-  // ── FRES-812: auto-poll the Deliveries board every 2 minutes ───────────────
-  // Client feedback: the board should refresh on its own so dispatchers see
-  // near-real-time data without navigating. router.refresh() re-runs the server
-  // page with the SAME URL → re-fetches all board data (orders/metrics/riders/
-  // auto-assign) and reconciles it into props, preserving filters, scroll, open
-  // drawers and local input state — the same mechanism the mutation handlers
-  // already use. We skip a tick when the tab is backgrounded (no point polling an
-  // unseen tab) or when the user is mid-action — a navigation/refresh is already
-  // in flight (isPending), or the reassign / auto-assign confirm dialog is open —
-  // so a refresh can't yank data out from under them. A ref holds the latest
-  // skip-state so the 2-min timer isn't reset every time a filter changes.
   const pollSkipRef = useRef(false);
   useEffect(() => {
     pollSkipRef.current = isPending || reassignOrder !== null || pendingToggle !== null;
@@ -253,7 +194,6 @@ export function DashboardView({
     return () => clearInterval(id);
   }, [router]);
 
-  // Orders CSV export (B8) — server returns the CURRENT filtered/tab view.
   const [exporting, setExporting] = useState(false);
   const handleExportOrders = async () => {
     setExporting(true);
@@ -268,7 +208,6 @@ export function DashboardView({
     }
   };
 
-  // Rider panel: filter (search + ETA) then paginate client-side.
   const filteredRiders = riders.filter(r =>
     (!riderBusySearch || r.name.toLowerCase().includes(riderBusySearch.toLowerCase())) &&
     (!riderEtaFilter  || r.eta === riderEtaFilter)
@@ -283,8 +222,6 @@ export function DashboardView({
     { label: "To Assign",   count: tabCounts?.toAssign   ?? 0 },
     { label: "In Progress", count: tabCounts?.inProgress ?? 0 },
     { label: "Done",        count: tabCounts?.done       ?? 0 },
-    // Return tab: wired to tab=return; shows return shipments once the backend
-    // adds support (currently 422 → empty board, count 0). See docs/backend-gaps.md.
     { label: "Return",      count: tabCounts?.return     ?? 0 },
     { label: "All",         count: tabCounts?.all        ?? 0 },
   ];
@@ -296,18 +233,12 @@ export function DashboardView({
     { label: "Returning", count: riderCounts?.returning ?? 0 },
   ];
 
-  // ── Orders table column defs (§5.1) ───────────────────────────────────────
   const orderColumns: ColumnDef<Order>[] = [
     {
       id: "id", header: "Delivery Note", width: "143px",
       cell: (o) => (
         <Link
           href={`/orders/${encodeURIComponent(o.shipmentId ?? o.id)}`}
-          // FRES-796: disable route prefetch. App Router prefetches every in-view
-          // <Link> target, and /orders/[id]'s server component runs fetchOrderById
-          // → GET /shipments/:id — so each visible row silently fired a per-shipment
-          // detail call. prefetch={false} makes the list issue only its own 2 calls;
-          // the detail fetch happens on click (row/link), which is the intended UX.
           prefetch={false}
           onClick={(e) => e.stopPropagation()}
           className="text-[12px] font-normal leading-[140%] tracking-[0px] text-[#0D3D9A] hover:underline"
@@ -358,7 +289,6 @@ export function DashboardView({
     },
     { id: "timelines", header: "Timelines", width: "143px",
       cell: (o) => {
-        // gap #4 — backend sent no sla_status → neutral dash, not "On Track".
         if (o.monitoringKnown === false) {
           return <span className="text-[12px] leading-[140%] text-text-grey">—</span>;
         }
@@ -371,9 +301,6 @@ export function DashboardView({
     },
 
     { id: "action", header: "Action", width: "91px", align: "center",
-      // The Action menu is shown for roles that may act (view-only roles get none);
-      // the Assign/Reassign item is DISABLED when the order's lifecycle no longer
-      // allows (re)assignment (only Ready → Assign, Assigned → Reassign; §5.2/§5.3).
       cell: (o) => canAssignRider ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -443,7 +370,6 @@ export function DashboardView({
       onChange={(v) => setFilter("timelineStatus", v)}
       placeholder="Select Timelines"
       ariaLabel="Filter by timelines"
-      // Display labels differ from the API values sent (On Track→On Time, Delayed→Breach).
       options={[
         { label: "On Track", value: "On Time" },
         { label: "At Risk", value: "At Risk" },
@@ -453,7 +379,6 @@ export function DashboardView({
     null,
   ];
 
-  // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <>
       <TopBar
@@ -489,13 +414,10 @@ export function DashboardView({
         onLogout={() => router.push("/signin?logout=1")}
       />
 
-      {/* Body — two cards side by side over the grey-100 page bg (§5.1). */}
       <div className="flex min-h-0 flex-1 gap-4 overflow-hidden bg-grey-100 px-6 pb-4 pt-3">
 
-        {/* ── LEFT: Orders ──────────────────────────────────────────────── */}
         <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
 
-          {/* Order KPI strip (4) */}
           <div className="flex shrink-0 gap-3 px-4 py-3">
             <StatCard compact className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" label="Orders Today"   value={metrics?.ordersToday ?? "—"}                   isSelected={selectedKpi === "ordersToday"}   onClick={() => toggleKpi("ordersToday")} />
             <StatCard compact className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" label="Completion"     value={metrics ? `${metrics.completionPct}%` : "—"}   isSelected={selectedKpi === "completion"}    onClick={() => toggleKpi("completion")} />
@@ -503,7 +425,6 @@ export function DashboardView({
             <StatCard compact className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" label="Breaches"       value={metrics?.breaches ?? "—"}     accent="danger"  isSelected={selectedKpi === "breaches"}      onClick={() => toggleKpi("breaches")} />
           </div>
 
-          {/* Deliveries header */}
           <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-0">
             <span className="text-base font-bold leading-5 text-black">Dashboard</span>
             <div className="flex items-center gap-2">
@@ -535,7 +456,6 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Order type tabs — full-width segmented pills (§5.1). */}
           <div className="shrink-0 pb-2 pl-4 pr-[130px]">
             <div className="flex w-full rounded-md border border-grey-200 bg-card p-1.5">
               {ORDER_TABS.map(({ label, count }) => (
@@ -554,7 +474,6 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Orders table — shared DataTable with filter row + pagination slot. */}
           <div className="mx-4 mb-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border-t border-grey-200">
             <DataTable<Order>
               ariaLabel="Deliveries"
@@ -567,9 +486,6 @@ export function DashboardView({
               loading={isPending}
               loadingSlot="Loading…"
               emptySlot="No orders found."
-              // [&_th]:text-xs — client feedback: 14px→12px column headers, scoped
-              // to THIS table so the shared DataTable / Riders roster stay 14px.
-              // [&_th]:py-2 — 8px header top/bottom padding (was py-3/12px), same scope.
               className="border-x border-b border-grey-200 rounded-b-[6px] [&_th]:text-xs [&_th]:py-2"
               pagination={
                 <Pagination
@@ -584,25 +500,20 @@ export function DashboardView({
             />
           </div>
         </div>
-        {/* end left card */}
 
-        {/* ── RIGHT: Riders ─────────────────────────────────────────────── */}
         <div className="flex h-full w-[358px] shrink-0 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
 
-          {/* Rider KPI strip (2) — Idle Riders card removed per product (2026-07-09). */}
           <div className="flex shrink-0 gap-3 px-4 pb-1 pt-3">
             <StatCard compact label="Active Riders"   value={metrics?.activeRiders ?? "—"}   className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "activeRiders"}   onClick={() => toggleKpi("activeRiders")} />
             <StatCard compact label="Inactive Riders" value={metrics?.inactiveRiders ?? "—"} className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "inactiveRiders"} onClick={() => toggleKpi("inactiveRiders")} />
           </div>
 
-          {/* Riders heading → cross-link to Rider management. */}
           <div className="shrink-0 px-4 pb-3 pt-0">
             <Link href="/riders" prefetch={false} className="text-[16px] font-bold leading-[20px] tracking-[0px] text-black hover:underline">
               Riders
             </Link>
           </div>
 
-          {/* Rider status tabs */}
           <div className="shrink-0 px-4">
             <div className="flex items-center rounded-md border border-grey-200 bg-card px-1 py-1.5">
               {RIDER_TABS.map(({ label, count }) => (
@@ -621,7 +532,6 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Rider list container */}
           <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
             <div className="flex h-full flex-col">
 
@@ -629,7 +539,6 @@ export function DashboardView({
 
                 {(riderTab === "In Route" || riderTab === "Returning") ? (
                   <>
-                    {/* Busy: 3-column table — Rider | Load | ETA */}
                     <div className="flex h-[89px] shrink-0 border-b border-grey-200">
                       <div className="flex w-[133px] shrink-0 flex-col justify-between px-4 py-4">
                         <span className="text-xs font-bold leading-[21px] text-foreground">Rider</span>
@@ -663,7 +572,6 @@ export function DashboardView({
                         </div>
                       </div>
                     </div>
-                    {/* Data rows */}
                     <div className="min-h-0 flex-1 divide-y divide-dashed divide-grey-200 overflow-y-auto">
                       {pagedRiders.map(rider => (
                         <div key={rider.id} className="flex min-h-[42px] items-center py-2">
@@ -714,7 +622,6 @@ export function DashboardView({
 
               </div>
 
-              {/* Rider pagination — no borders */}
               <div className="flex shrink-0 items-center justify-center gap-2 bg-card py-1">
                 <span className="font-[family-name:var(--font-roboto)] text-[14px] font-normal leading-[100%] tracking-[0px] text-[#000000]">Page</span>
                 <button
@@ -744,11 +651,9 @@ export function DashboardView({
             </div>
           </div>
         </div>
-        {/* end right card */}
 
       </div>
 
-      {/* Assign / Reassign Rider drawer — opened from the Action column menu. */}
       <ReassignRiderDrawer
         open={!!reassignOrder}
         onOpenChange={(open) => { if (!open) setReassignOrder(null); }}
@@ -758,13 +663,11 @@ export function DashboardView({
         onReassigned={async (rider) => {
           if (!reassignOrder) return;
           const res = await reassignOrderRiderAction(reassignOrder.id, rider.id);
-          // Re-throw so the drawer's CONFLICT handling fires (see order-actions).
           if (!res.ok) throw new ApiError(res.code, res.status, res.message);
           startTransition(() => router.refresh());
         }}
       />
 
-      {/* PRD: confirm dialog for auto-assign toggle (both ON→OFF and OFF→ON). */}
       <Dialog open={pendingToggle !== null} onOpenChange={(open) => { if (!open) setPendingToggle(null); }}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
@@ -797,9 +700,6 @@ export function DashboardView({
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Local presentational helpers (Express-Hub-scoped; not shared primitives).
-// ─────────────────────────────────────────────────────────────────────────────
 
 function FilterInput({
   value, onChange, onEnter, placeholder, icon, cls,
@@ -825,8 +725,6 @@ function FilterInput({
   );
 }
 
-// Date filter (Order Time / SLA End): native <input type="date">. Selecting a
-// date navigates (URL-driven SSR). Value round-trips as "YYYY-MM-DD".
 function DateFilter({
   value, onChange, ariaLabel,
 }: {
@@ -861,9 +759,6 @@ function DateFilter({
   );
 }
 
-// Rider filter: a searchable combobox that sends the picked rider's id. Selecting
-// navigates (URL-driven SSR). Menu renders through a portal (filter row lives in
-// the table's overflow-hidden scroll container).
 function RiderCombobox({
   value, onChange, options,
 }: {

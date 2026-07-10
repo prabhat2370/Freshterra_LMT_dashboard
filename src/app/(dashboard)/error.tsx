@@ -1,11 +1,5 @@
 "use client";
 
-// Error boundary for the (dashboard) segment — catches errors thrown by the
-// server-rendered detail pages (rider/order detail, logs) and any uncaught
-// client error, so a failed API call degrades to a friendly retry screen
-// instead of crashing to Next's error overlay (dev) / a blank 500 (prod).
-//
-// Renders INSIDE (dashboard)/layout.tsx, so the sidebar stays put.
 
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
@@ -18,7 +12,6 @@ export default function DashboardError({
   reset: () => void;
 }) {
   React.useEffect(() => {
-    // Surface for debugging; replace with real logging when wired.
     console.error("Dashboard route error:", error);
   }, [error]);
 

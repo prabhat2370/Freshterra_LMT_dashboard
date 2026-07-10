@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * PageSizeSelect — the "rows per page" control shared by every pagination footer
- * (RosterPagination on the roster / rider-detail tables + the Deliveries
- * Pagination). Replaces the raw native <select>, whose open menu rendered as an
- * unstyled, cramped OS list, with the project's styled Radix Select so the popup
- * gets proper padding + margin, rounded corners, a shadow, and a check on the
- * active option. The trigger keeps the compact number + chevron + green-underline
- * look so the footer is visually unchanged when closed.
- */
-
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,7 +12,6 @@ import {
 interface PageSizeSelectProps {
   value: number;
   onChange: (value: number) => void;
-  /** Selectable rows-per-page options. */
   options: readonly number[];
   ariaLabel?: string;
 }
@@ -54,9 +43,6 @@ export function PageSizeSelect({
             key={n}
             value={String(n)}
             className={cn(
-              // No check indicator — the active option is marked by a filled
-              // background in the same green as the (removed) check. Tight
-              // horizontal padding so the highlight hugs the number.
               "relative flex w-full cursor-pointer select-none items-center justify-center rounded-sm px-2 py-1.5 font-[family-name:var(--font-roboto)] text-[14px] outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
               n === value ? "bg-brand-500 text-status-fg" : "focus:bg-grey-100",
             )}

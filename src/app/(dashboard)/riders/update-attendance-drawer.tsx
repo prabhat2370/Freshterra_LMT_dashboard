@@ -17,17 +17,13 @@ export interface UpdateAttendanceDrawerProps {
   onOpenChange: (open: boolean) => void;
   riderId: string;
   riderName: string;
-  /** Rider's store code — sent as store_id for mark-present (required). */
   storeId?: string;
   onUpdated?: (draft: AttendanceDraft) => void;
-  // Prefill values (ISO) — the drawer seeds the pickers from today's latest entry
-  // for convenience; submit still APPENDS a new entry (never edits in place).
-  initialPunchIn?: string;   // ISO
-  initialPunchOut?: string;  // ISO
+  initialPunchIn?: string;
+  initialPunchOut?: string;
   initialReason?: string;
 }
 
-/** Format an ISO timestamp as the DateTimePicker's "DD/MM/YYYY, HH:MM AM/PM". */
 function isoToPickerValue(iso: string): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -43,7 +39,6 @@ function isoToPickerValue(iso: string): string {
 }
 
 function extractHM(val: string): { h: number; m: number } | null {
-  // Parses both "HH:MM" and "DD/MM/YYYY, HH:MM AM/PM"
   const match = val.match(/(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
   if (!match) return null;
   let h = parseInt(match[1], 10);
@@ -54,7 +49,6 @@ function extractHM(val: string): { h: number; m: number } | null {
   return { h, m };
 }
 
-/** Parse a "DD/MM/YYYY, HH:MM AM/PM" value (DateTimePicker output) to a Date. */
 function parseDateTime(val: string): Date | null {
   const m = val.match(/^(\d{2})\/(\d{2})\/(\d{4}),\s*(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
   if (!m) return null;
@@ -66,7 +60,6 @@ function parseDateTime(val: string): Date | null {
   return new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10), h, min);
 }
 
-// ─── DateTimePicker ──────────────────────────────────────────────────────────
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -77,7 +70,7 @@ function DateTimePicker({
   placeholder,
 }: {
   id: string;
-  value: string; // "HH:MM" 24h
+  value: string;
   onChange: (val: string) => void;
   placeholder: string;
 }) {
@@ -94,7 +87,6 @@ function DateTimePicker({
   const [minutes, setMinutes] = React.useState(String(now.getMinutes()).padStart(2, "0"));
   const [ampm, setAmpm] = React.useState<"AM" | "PM">(nowH >= 12 ? "PM" : "AM");
 
-  // Sync picker state when reopened with an existing value
   React.useEffect(() => {
     if (open && value) {
       const t = extractHM(value);
@@ -104,7 +96,6 @@ function DateTimePicker({
         setHours(String(isPm ? (t.h - 12 || 12) : (t.h || 12)).padStart(2, "0"));
         setMinutes(String(t.m).padStart(2, "0"));
       }
-      // Parse stored date portion "DD/MM/YYYY, ..."
       const dateMatch = value.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
       if (dateMatch) {
         setSelectedDay(parseInt(dateMatch[1], 10));
@@ -116,7 +107,6 @@ function DateTimePicker({
     }
   }, [open]);
 
-  // Calendar grid
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstDayOfWeek = new Date(viewYear, viewMonth, 1).getDay();
   const prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
@@ -149,10 +139,8 @@ function DateTimePicker({
     setOpen(false);
   };
 
-  // Display label — value is already "DD/MM/YYYY, HH:MM AM/PM"
   const displayValue = value;
 
-  // Close on outside click
   const popupRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -169,7 +157,6 @@ function DateTimePicker({
 
   return (
     <div className="relative">
-      {/* Trigger field */}
       <div
         ref={triggerRef}
         id={id}
@@ -183,7 +170,6 @@ function DateTimePicker({
           {value ? displayValue : placeholder}
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          {/* Clear (×) — removes the selected time so the field can be left empty. */}
           {value && (
             <button
               type="button"
@@ -198,15 +184,12 @@ function DateTimePicker({
         </div>
       </div>
 
-      {/* Popup */}
       {open && (
         <div
           ref={popupRef}
           className="absolute left-0 top-full z-50 mt-1 w-[328px] rounded-xl border border-grey-200 bg-white p-4 shadow-lg"
         >
-          {/* Month / Year nav */}
           <div className="mb-3 flex items-center justify-between">
-            {/* Left: month name + year with year-navigation arrows */}
             <div className="flex items-center gap-1">
               <span className="text-sm font-bold text-black">
                 {MONTH_NAMES[viewMonth]}
@@ -227,7 +210,6 @@ function DateTimePicker({
                 <ChevronRight className="h-3 w-3 text-text-grey" />
               </button>
             </div>
-            {/* Right: month navigation arrows */}
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -246,14 +228,12 @@ function DateTimePicker({
             </div>
           </div>
 
-          {/* Day headers */}
           <div className="mb-1 grid grid-cols-7 text-center">
             {DAY_NAMES.map((d) => (
               <div key={d} className="py-1 text-[10px] font-medium text-text-grey">{d}</div>
             ))}
           </div>
 
-          {/* Calendar days */}
           <div className="grid grid-cols-7 text-center">
             {cells.map((cell, i) => {
               const isSelected =
@@ -291,10 +271,8 @@ function DateTimePicker({
             })}
           </div>
 
-          {/* Time picker */}
           <div className="mt-3 flex items-center gap-3 border-t border-grey-100 pt-3">
             <span className="text-sm font-bold text-black">Time</span>
-            {/* HH : MM */}
             <div className="flex items-center gap-0.5 rounded-md border border-grey-200 px-2 py-1">
               <input
                 type="text"
@@ -322,7 +300,6 @@ function DateTimePicker({
                 className="w-6 bg-transparent text-center text-sm font-medium text-black focus:outline-none"
               />
             </div>
-            {/* AM / PM */}
             <div className="flex overflow-hidden rounded-md border border-grey-200">
               <button
                 type="button"
@@ -359,7 +336,6 @@ function DateTimePicker({
   );
 }
 
-// ─── UpdateAttendanceDrawer ───────────────────────────────────────────────────
 export function UpdateAttendanceDrawer({
   open,
   onOpenChange,
@@ -375,13 +351,10 @@ export function UpdateAttendanceDrawer({
   const [punchOut, setPunchOut] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
-  // §5.6 inline validation errors (Punch In required, Punch Out optional but must
-  // be after Punch In, Reason required).
   const [errors, setErrors] = React.useState<{ punchIn?: string; punchOut?: string; reason?: string }>({});
 
   React.useEffect(() => {
     if (open) {
-      // ✅ A2 — prefill from the session being edited (no-op in create mode).
       setPunchIn(isoToPickerValue(initialPunchIn ?? ""));
       setPunchOut(isoToPickerValue(initialPunchOut ?? ""));
       setReason(initialReason ?? "");
@@ -397,7 +370,6 @@ export function UpdateAttendanceDrawer({
   const remaining = ATTENDANCE_REASON_MAX - reason.length;
 
   const handleSubmit = async () => {
-    // §5.6 validation — surface inline errors instead of submitting bad input.
     const next: { punchIn?: string; punchOut?: string; reason?: string } = {};
     if (!punchIn) next.punchIn = "Please enter a punch-in time.";
     if (!reason.trim()) next.reason = "Please enter a reason for the manual update.";
@@ -414,8 +386,6 @@ export function UpdateAttendanceDrawer({
     }
     setErrors({});
     setSubmitting(true);
-    // ✅ A1 — convert the picker's display strings to ISO for the API
-    // (mark-present now accepts punch_in_time / punch_out_time).
     const pinDate = parseDateTime(punchIn);
     const poutDate = punchOut ? parseDateTime(punchOut) : null;
     const draft: AttendanceDraft = {
@@ -427,14 +397,8 @@ export function UpdateAttendanceDrawer({
       reason,
     };
     try {
-      // APPEND-ONLY flow: every save records a NEW attendance entry (mark-present)
-      // — we never edit an existing session in place. The drawer prefills from
-      // today's latest entry for convenience, but each submit creates a new row,
-      // so the table keeps the full punch-in/punch-out history for the day.
       const res = await submitAttendanceAction(draft);
       if (!res.ok) {
-        // Surface the failure (e.g. 403 for non-manager roles); keep the drawer
-        // open so the user can retry.
         toast.error(res.message || "Couldn't update attendance. Please try again.");
         return;
       }
@@ -479,7 +443,6 @@ export function UpdateAttendanceDrawer({
       }
     >
       <div className="flex flex-col gap-6">
-        {/* Rider */}
         <div className="flex flex-col gap-1">
           <Label htmlFor="attendance-rider" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
             Rider
@@ -492,7 +455,6 @@ export function UpdateAttendanceDrawer({
           />
         </div>
 
-        {/* Punch In / Punch Out */}
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1">
             <Label htmlFor="punch-in" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
@@ -524,7 +486,6 @@ export function UpdateAttendanceDrawer({
           </div>
         </div>
 
-        {/* Reason */}
         <div className="flex flex-col gap-1">
           <Label htmlFor="attendance-reason" className="text-[12px] font-normal leading-[140%] tracking-[0px] text-black">
             Reason

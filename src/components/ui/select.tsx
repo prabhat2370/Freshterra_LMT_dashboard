@@ -60,9 +60,7 @@ SelectScrollDownButton.displayName = SelectPrimitive.ScrollDownButton.displayNam
 const SelectContent = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content> & {
-    /** Use a native scrollbar instead of the up/down chevron scroll buttons. */
     nativeScroll?: boolean;
-    /** Viewport max-height in px (native-scroll mode). Drives when the scrollbar appears. */
     viewportMaxHeight?: number;
   }
 >(({ className, children, position = "popper", nativeScroll = false, viewportMaxHeight, ...props }, ref) => (
@@ -80,18 +78,11 @@ const SelectContent = React.forwardRef<
     >
       {!nativeScroll && <SelectScrollUpButton />}
       <SelectPrimitive.Viewport
-        // Native-scroll mode: constrain the viewport with an explicit max-height
-        // (inline style is reliable where `max-height: inherit` is not) so the
-        // list overflows and shows the styled scrollbar.
         style={
           nativeScroll && viewportMaxHeight
             ? { maxHeight: `${viewportMaxHeight}px` }
             : undefined
         }
-        // Radix injects an UNLAYERED `[data-radix-select-viewport]::-webkit-scrollbar
-        // { display:none }` rule that beats Tailwind's layered utilities. This marker
-        // is targeted by an unlayered, higher-specificity override in globals.css to
-        // re-enable + style the scrollbar. (see `[data-native-scroll]` there)
         data-native-scroll={nativeScroll ? "" : undefined}
         className={cn(
           "p-1",

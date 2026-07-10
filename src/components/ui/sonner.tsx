@@ -2,9 +2,6 @@
 
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-// Repo has no next-themes / ThemeProvider; default to light to match the
-// stock neutral shadcn theme. Swap `theme` to a context value if a theme
-// provider is later added. Colors are driven by repo CSS vars (globals.css).
 const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner

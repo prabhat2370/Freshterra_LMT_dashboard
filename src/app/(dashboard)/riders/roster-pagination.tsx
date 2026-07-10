@@ -18,7 +18,6 @@ export function RosterPagination({
   totalCount: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
-  /** Selectable rows-per-page options. Defaults to PAGE_SIZE_OPTIONS [20, 50, 100]. */
   pageSizeOptions?: readonly number[];
   ariaLabel?: string;
 }) {
@@ -26,10 +25,6 @@ export function RosterPagination({
   const canPrev = page > 1;
   const canNext = page < totalPages;
 
-  // Always include the active pageSize in the option list — a controlled
-  // <select value={pageSize}> whose value isn't among its <option>s throws a
-  // React warning and can desync SSR/client. Deterministic (no Date/random), so
-  // it stays hydration-safe.
   const options = pageSizeOptions.includes(pageSize)
     ? pageSizeOptions
     : [...pageSizeOptions, pageSize].sort((a, b) => a - b);

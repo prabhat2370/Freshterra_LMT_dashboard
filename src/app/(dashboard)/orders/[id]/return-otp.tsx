@@ -1,11 +1,5 @@
 "use client";
 
-// O2 — Return-OTP control (client island).
-//
-// A forward-delivery OTP is SMS'd to the CUSTOMER at RIDER_REACHED (it proves the
-// customer received the order) and must NOT be shown to an admin. So the
-// "Generate OTP" control is rendered ONLY for return shipments, and it calls the
-// dedicated return-OTP endpoint (POST /admin-lm/shipments/:id/return-otp/generate).
 
 import * as React from "react";
 import { RefreshCw } from "lucide-react";
@@ -38,7 +32,6 @@ export function ReturnOtp({ orderId, isReturn }: { orderId: string; isReturn: bo
     }
   };
 
-  // Return OTP is 6 digits.
   const digits = otp.padEnd(6, " ").slice(0, 6).split("");
   return (
     <div className="flex items-end gap-3">

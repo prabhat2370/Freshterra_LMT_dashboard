@@ -17,8 +17,6 @@ const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
     className={cn(
-      // VISUAL-QA (RD-03): scrim is #3a3a3a @ 0.6 in the design, not pure black
-      // @ 0.5. Uses the --scrim token (58 58 58) defined in globals.css.
       "fixed inset-0 z-50 bg-[rgb(var(--scrim)/0.6)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}

@@ -1,6 +1,3 @@
-// Stable per-browser device id — required by POST /api/v1/auth/lm/login.
-// Generated once and persisted in localStorage so the backend sees a consistent
-// device across logins/refreshes on this browser.
 
 const DEVICE_KEY = "ft_device_id";
 

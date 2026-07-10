@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * RidersClient — Rider management screen CLIENT view (spec §5.4), URL-driven SSR.
- *
- * All roster DATA arrives as props from the server page (page.tsx). This component
- * only renders + drives navigation: every filter / pagination change calls
- * router.push("/riders?…") (wrapped in useTransition for a pending state), which
- * re-runs the server fetch. Text filters (rider / phone) navigate on Enter.
- *
- * Composes the shared primitives: TopBar, StatCard ×5 (KPI strip), DataTable<RiderRow>
- * (roster + §5.4 filter row + screen-local pagination), StatusBadge. The reassign /
- * attendance drawers are mounted for parity but have no trigger on this screen
- * (their canonical entry points are §5.3/§5.5/§5.6).
- */
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -45,18 +32,17 @@ import { ReassignRiderDrawer } from "./reassign-rider-drawer";
 import { UpdateAttendanceDrawer } from "./update-attendance-drawer";
 import { buildRiderQuery } from "./url-state";
 
-// §5.4 filter dropdown option sets.
 const STATUS_OPTIONS = ["Active", "Inactive", "Not Present"];
 const KYC_OPTIONS = ["Verified", "Pending", "Rejected"];
 
 const riderDetailHref = (id: string) => `/riders/${encodeURIComponent(id)}`;
 
 interface RidersClientProps {
-  filters:    RiderRosterFilters;   // parsed from the URL by the server page
+  filters:    RiderRosterFilters;
   metrics:    RiderRosterMetrics | null;
   rows:       RiderRow[];
   totalCount: number;
-  storeList:  RawStoreListItem[];    // stores for the navbar store switcher (= Warehouse filter)
+  storeList:  RawStoreListItem[];
   loadFailed: boolean;
 }
 
@@ -71,7 +57,6 @@ export function RidersClient({
   const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
 
-  // ── URL navigation (replaces the old setFilters/state) ─────────────────────
   const pushFilters = React.useCallback(
     (f: RiderRosterFilters) => {
       const qs = buildRiderQuery(f);
@@ -79,7 +64,6 @@ export function RidersClient({
     },
     [router],
   );
-  // Mirrors the old setFilter: any change except page/pageSize resets to page 1.
   const setFilter = React.useCallback(
     <K extends keyof RiderRosterFilters>(key: K, value: RiderRosterFilters[K]) => {
       const next: RiderRosterFilters = {
@@ -92,9 +76,6 @@ export function RidersClient({
     [filters, pushFilters],
   );
 
-  // ── Text-filter inputs: local value + search-as-you-type (FRES-867) ────────
-  // Local value updates per keystroke; the navigating commit is debounced so we
-  // don't refetch per character. Enter still commits instantly.
   const [riderInput, setRiderInput] = React.useState(filters.rider);
   const [phoneInput, setPhoneInput] = React.useState(filters.phone);
   React.useEffect(() => { setRiderInput(filters.rider); }, [filters.rider]);
@@ -102,24 +83,18 @@ export function RidersClient({
   const searchRider = useDebouncedCallback((v: string) => setFilter("rider", v.trim()));
   const searchPhone = useDebouncedCallback((v: string) => setFilter("phone", v.trim()));
 
-  // Drawer state — mounted for parity; no trigger on this screen (see header note).
   const [reassignOpen, setReassignOpen] = React.useState(false);
   const [attendanceOpen, setAttendanceOpen] = React.useState(false);
   const [activeRider] = React.useState<RiderRow | null>(null);
 
-  // store CODE → display NAME (Warehouse column resolves the name from the store
-  // list; falls back to the code when a store isn't listed).
   const storeNameById = React.useMemo(() => {
     const m = new Map<string, string>();
     for (const s of storeList) m.set(s.store_id, s.name);
     return m;
   }, [storeList]);
 
-  // The store the navbar chip + roster are scoped to. Warehouse filter = store
-  // filter (same store CODE as the Deliveries board); the navbar switcher sets it.
   const activeStoreId = filters.warehouse || storeList[0]?.store_id || "";
 
-  // §5.4 directory CSV export (B8) — server returns the CURRENT filtered view.
   const [exporting, setExporting] = React.useState(false);
   const handleExport = React.useCallback(async () => {
     setExporting(true);
@@ -134,7 +109,6 @@ export function RidersClient({
     }
   }, [filters]);
 
-  // KPI strip (§5.4, 5 cards).
   const kpis: { label: string; value: React.ReactNode }[] = [
     { label: "Total Riders", value: metrics?.totalRiders ?? "—" },
     { label: "Onboarded", value: metrics?.onboarded ?? "—" },
@@ -219,8 +193,6 @@ export function RidersClient({
       placeholder="Search Phone Number"
       ariaLabel="Search by phone number"
     />,
-    // Warehouse column keeps no filter input — store selection moved to the navbar
-    // store switcher (Warehouse filter = the Deliveries store filter).
     null,
     <FilterDateInput
       key="f-date"
@@ -244,19 +216,16 @@ export function RidersClient({
       ariaLabel="Filter by current status"
       options={STATUS_OPTIONS}
     />,
-    null, // punchIn — no filter
-    null, // punchOut — no filter
+    null,
+    null,
   ];
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* FRES-812: 2-min background poll; paused while a reassign/attendance drawer is open. */}
       <AutoRefresh paused={reassignOpen || attendanceOpen} />
       <TopBar
         variant="page"
         title="Riders management"
-        // Match the Deliveries board's compressed 48px page header (was h-[93px])
-        // so the roster shows more rows and the top navbar gap is consistent.
         className="h-[48px]"
         location={(() => {
           const active = storeList.find((s) => s.store_id === activeStoreId);
@@ -289,8 +258,6 @@ export function RidersClient({
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden px-6 pb-4 pt-4">
-        {/* KPI strip (§5.4) — fixed; never scrolls with the roster. Compact cards
-            in a flex row, matching the Deliveries board KPI strip UI, at 60px tall. */}
         <div className="flex shrink-0 gap-3">
           {kpis.map((k) => (
             <StatCard
@@ -303,8 +270,6 @@ export function RidersClient({
           ))}
         </div>
 
-        {/* Roster card: header (Download) + table. Fills remaining height so only
-            the table body scrolls (KPI strip + header + pagination stay put). */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
           <div className="flex shrink-0 items-center justify-end px-4 py-1">
             <Button
@@ -342,7 +307,6 @@ export function RidersClient({
         </div>
       </div>
 
-      {/* Drawers — mounted for parity; opened from a per-row actions menu on host screens. */}
       <ReassignRiderDrawer
         open={reassignOpen}
         onOpenChange={setReassignOpen}

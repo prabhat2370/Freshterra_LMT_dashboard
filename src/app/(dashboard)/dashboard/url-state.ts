@@ -1,11 +1,3 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// URL ⇄ filter state for the Deliveries board (full URL-driven SSR).
-//
-// The server page reads searchParams → OrderFilters + rider tab, fetches data,
-// and the client view navigates (router.push) with a serialized query on every
-// filter/tab/pagination/store change. Empty/default values are omitted so URLs
-// stay clean (e.g. /dashboard?tab=Done&orderClass=Frozen).
-// ─────────────────────────────────────────────────────────────────────────────
 
 import type { OrderFilters, OrderTab, RiderShiftTab } from "@/types/dashboard";
 import { DEFAULT_FILTERS } from "@/types/dashboard";
@@ -19,7 +11,6 @@ export type RawSearchParams = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined): string =>
   (Array.isArray(v) ? v[0] : v) ?? "";
 
-/** searchParams → the board's OrderFilters + rider tab (validated, defaulted). */
 export function parseDashboardSearchParams(
   sp: RawSearchParams,
 ): { filters: OrderFilters; riderTab: RiderShiftTab } {
@@ -48,7 +39,6 @@ export function parseDashboardSearchParams(
   };
 }
 
-/** OrderFilters + rider tab → query string (no leading "?"); omits defaults. */
 export function buildDashboardQuery(filters: OrderFilters, riderTab: RiderShiftTab): string {
   const p = new URLSearchParams();
   if (filters.tab !== DEFAULT_FILTERS.tab) p.set("tab", filters.tab);
