@@ -247,21 +247,29 @@ export async function fetchOrders(filters: OrderFilters): Promise<OrdersResponse
   const storeId = filters.storeId || (await sessionStoreIds()).find((s) => s !== "*");
 
   const [raw, summary] = await Promise.all([
+    // A failed page fetch (e.g. the not-yet-supported tab=return → 400, or a
+    // transient error for one tab) must NOT wipe the tab COUNTS, which come from
+    // the independent /summary call below. Degrade to an empty page instead of
+    // throwing the whole response away (which zeroed every tab).
     apiRequest<RawShipmentsPage>(
       `${ENDPOINTS.shipments}${buildQuery({
         ...baseParams,
         page:      filters.page,
         page_size: filters.pageSize,
       })}`,
-    ),
+    ).catch(() => null),
     apiRequest<RawShipmentsSummary>(
       `${ENDPOINTS.shipmentsSummary}${buildQuery({ store_id: storeId })}`,
     ).catch(() => null),
   ]);
 
-  const result = adaptShipmentsPage(raw);
+  const result: OrdersResponse = raw
+    ? adaptShipmentsPage(raw)
+    : { orders: [], totalCount: 0, tabCounts: { packing: 0, toAssign: 0, inProgress: 0, done: 0, return: 0, all: 0 } };
   return {
     ...result,
+    // Tab counts come from the store-scoped summary (independent of the current
+    // tab), so they stay correct even when THIS tab's page fetch failed.
     tabCounts: summary ? adaptShipmentsSummary(summary) : result.tabCounts,
   };
 }
