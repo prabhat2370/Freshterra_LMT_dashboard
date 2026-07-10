@@ -316,15 +316,15 @@ export interface RawSupportContext {
 
 export interface RawAttendanceSession {
   id: string;
-  login_at: string;
-  logout_at: string | null;
+  punch_in_at?: string | null;
+  punch_out_at?: string | null;
+  login_at?: string | null;
+  logout_at?: string | null;
   duration_minutes: number | null;
   break_minutes?: number;
   inactive_minutes?: number;
   is_manual_mark?: boolean;
   reason?: string | null;
-  device_fingerprint: string | null;
-  ip: string | null;
 }
 
 export interface RawAttendanceBreak {
@@ -457,7 +457,7 @@ export const ORDER_TAB_API: Record<string, string> = {
   "To Assign":   "to-assign",
   "In Progress": "in-progress",
   "Done":        "done",
-  "Return":      "return",
+  "Return":      "returns",
   "All":         "all",
 };
 
@@ -685,7 +685,7 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
 
 const TAB_COUNT_SLOT: Record<string, keyof TabCounts> = {
   packing: "packing", "to-assign": "toAssign", "in-progress": "inProgress",
-  done: "done", return: "return", all: "all",
+  done: "done", returns: "return", all: "all",
 };
 
 export function adaptShipmentsPage(raw: RawShipmentsPage): OrdersResponse {
@@ -705,7 +705,7 @@ export interface RawShipmentsSummary {
   to_assign?: number;
   in_progress?: number;
   done?: number;
-  return?: number;
+  returns?: number;
   all?: number;
 }
 
@@ -715,7 +715,7 @@ export function adaptShipmentsSummary(raw: RawShipmentsSummary): TabCounts {
     toAssign:   raw.to_assign ?? 0,
     inProgress: raw.in_progress ?? 0,
     done:       raw.done ?? 0,
-    return:     raw.return ?? 0,
+    return:     raw.returns ?? 0,
     all:        raw.all ?? 0,
   };
 }
@@ -974,15 +974,24 @@ export function adaptRiderAsDetail(raw: RawRider): RiderDetail {
   };
 }
 
+function punchIn(s: RawAttendanceSession): string | null {
+  return s.punch_in_at ?? s.login_at ?? null;
+}
+function punchOut(s: RawAttendanceSession): string | null {
+  return s.punch_out_at ?? s.logout_at ?? null;
+}
+
 function adaptAttendanceSession(s: RawAttendanceSession): RiderAttendanceRecord {
+  const pin = punchIn(s);
+  const pout = punchOut(s);
   return {
     sessionId:    s.id,
-    date:         fmtDate(s.login_at),
-    dateDay:      s.login_at ? istDay(s.login_at) : "",
-    checkInIso:   s.login_at ?? "",
-    checkOutIso:  s.logout_at ?? "",
-    checkIn:      fmtTime(s.login_at),
-    checkOut:     fmtTime(s.logout_at),
+    date:         fmtDate(pin),
+    dateDay:      pin ? istDay(pin) : "",
+    checkInIso:   pin ?? "",
+    checkOutIso:  pout ?? "",
+    checkIn:      fmtTime(pin),
+    checkOut:     fmtTime(pout),
     hoursWorked:  fmtDuration(s.duration_minutes ?? 0),
     breakTime:    s.break_minutes != null ? fmtDuration(s.break_minutes) : "—",
     inactiveTime: s.inactive_minutes != null ? fmtDuration(s.inactive_minutes) : "—",
@@ -995,20 +1004,23 @@ export function adaptAttendance(
   raw: RawAttendance,
 ): Pick<RiderDetail, "attendanceHistory" | "todayAttendance"> {
   const sessions = [...(raw.sessions ?? [])].sort(
-    (a, b) => new Date(b.login_at).getTime() - new Date(a.login_at).getTime(),
+    (a, b) => new Date(punchIn(b) ?? 0).getTime() - new Date(punchIn(a) ?? 0).getTime(),
   );
   const history = sessions.map(adaptAttendanceSession);
 
   const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: IST });
-  const todaySessions = sessions.filter((s) => s.login_at && istDay(s.login_at) === todayKey);
+  const todaySessions = sessions.filter((s) => {
+    const pin = punchIn(s);
+    return pin && istDay(pin) === todayKey;
+  });
   const hasToday = todaySessions.length > 0;
   const firstLogin = todaySessions
-    .map((s) => s.login_at)
+    .map(punchIn)
     .filter((x): x is string => Boolean(x))
     .sort()
     .at(0) ?? null;
   const lastLogout = todaySessions
-    .map((s) => s.logout_at)
+    .map(punchOut)
     .filter((x): x is string => Boolean(x))
     .sort()
     .at(-1) ?? null;
