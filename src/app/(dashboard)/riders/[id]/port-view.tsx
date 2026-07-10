@@ -194,8 +194,11 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
 
   const filteredOrders = rider.currentOrders.filter((o) => {
     const note = orderFilters.note.trim().toLowerCase();
+    // Match what the column DISPLAYS: the ERP delivery note first (e.g.
+    // "DN-BIG-2392103-10"), then the orderId / #XXXX fallback for older rows.
     const noteHit =
       !note ||
+      (o.deliveryNote?.toLowerCase().includes(note) ?? false) ||
       o.orderId.toLowerCase().includes(note) ||
       o.orderId.slice(-4).toLowerCase().includes(note.replace(/^#/, ""));
     return (
