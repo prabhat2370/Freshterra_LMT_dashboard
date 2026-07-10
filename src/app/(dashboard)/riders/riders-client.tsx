@@ -33,6 +33,7 @@ import { exportRidersCsvAction } from "@/lib/server-actions";
 import { type RawStoreListItem } from "@/lib/api/adapters";
 import { setSelectedStore } from "@/lib/selected-store";
 import { downloadBlob } from "@/lib/utils";
+import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import {
   type RiderRow,
   type RiderRosterFilters,
@@ -91,11 +92,15 @@ export function RidersClient({
     [filters, pushFilters],
   );
 
-  // ── Text-filter inputs: local, navigate on Enter (search-on-Enter) ─────────
+  // ── Text-filter inputs: local value + search-as-you-type (FRES-867) ────────
+  // Local value updates per keystroke; the navigating commit is debounced so we
+  // don't refetch per character. Enter still commits instantly.
   const [riderInput, setRiderInput] = React.useState(filters.rider);
   const [phoneInput, setPhoneInput] = React.useState(filters.phone);
   React.useEffect(() => { setRiderInput(filters.rider); }, [filters.rider]);
   React.useEffect(() => { setPhoneInput(filters.phone); }, [filters.phone]);
+  const searchRider = useDebouncedCallback((v: string) => setFilter("rider", v.trim()));
+  const searchPhone = useDebouncedCallback((v: string) => setFilter("phone", v.trim()));
 
   // Drawer state — mounted for parity; no trigger on this screen (see header note).
   const [reassignOpen, setReassignOpen] = React.useState(false);
@@ -201,7 +206,7 @@ export function RidersClient({
     <FilterTextInput
       key="f-rider"
       value={riderInput}
-      onChange={setRiderInput}
+      onChange={(v) => { setRiderInput(v); searchRider(v); }}
       onEnter={() => setFilter("rider", riderInput.trim())}
       placeholder="Search Rider"
       ariaLabel="Search by rider name"
@@ -209,7 +214,7 @@ export function RidersClient({
     <FilterTextInput
       key="f-phone"
       value={phoneInput}
-      onChange={setPhoneInput}
+      onChange={(v) => { setPhoneInput(v); searchPhone(v); }}
       onEnter={() => setFilter("phone", phoneInput.trim())}
       placeholder="Search Phone Number"
       ariaLabel="Search by phone number"

@@ -22,6 +22,7 @@ import {
   Download, Pause, Play, Search, Calendar, ChevronDown, MoreVertical, X,
 } from "lucide-react";
 
+import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import { TopBar } from "@/components/dashboard/shell/TopBar";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -201,11 +202,16 @@ export function DashboardView({
   const [selectedKpi, setSelectedKpi] = useState<string | null>(null);
   const toggleKpi = (key: string) => setSelectedKpi(prev => (prev === key ? null : key));
 
-  // ── Text-filter inputs: local, navigate on Enter (search-on-Enter) ─────────
+  // ── Text-filter inputs: local value + search-as-you-type (FRES-867) ────────
+  // Each input updates its local value immediately; the (navigating) search
+  // commit is debounced so we don't fire a request per keystroke. Enter still
+  // commits instantly.
   const [orderIdInput, setOrderIdInput] = useState(filters.orderId);
   const [addressInput, setAddressInput] = useState(filters.address);
   useEffect(() => { setOrderIdInput(filters.orderId); }, [filters.orderId]);
   useEffect(() => { setAddressInput(filters.address); }, [filters.address]);
+  const searchOrderId = useDebouncedCallback((v: string) => setFilter("orderId", v.trim()));
+  const searchAddress = useDebouncedCallback((v: string) => setFilter("address", v.trim()));
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const orders      = ordersData?.orders     ?? [];
@@ -402,9 +408,9 @@ export function DashboardView({
     "placeholder:font-normal placeholder:text-text-grey focus:outline-none";
 
   const orderFilterRow: React.ReactNode[] = [
-    <FilterInput key="orderId"   value={orderIdInput} onChange={setOrderIdInput} onEnter={() => setFilter("orderId", orderIdInput.trim())} placeholder="Search Order"            icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
+    <FilterInput key="orderId"   value={orderIdInput} onChange={(v) => { setOrderIdInput(v); searchOrderId(v); }} onEnter={() => setFilter("orderId", orderIdInput.trim())} placeholder="Search Order"            icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
     <DateFilter key="orderDate" value={filters.orderDate} onChange={(v) => setFilter("orderDate", v)} ariaLabel="Filter by Order Time date" />,
-    <FilterInput key="address"   value={addressInput} onChange={setAddressInput} onEnter={() => setFilter("address", addressInput.trim())} placeholder="Search Delivery Address" icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
+    <FilterInput key="address"   value={addressInput} onChange={(v) => { setAddressInput(v); searchAddress(v); }} onEnter={() => setFilter("address", addressInput.trim())} placeholder="Search Delivery Address" icon={<Search className="h-[13px] w-[13px] shrink-0 text-text-grey" />} cls={filterInputClass} />,
     <DateFilter key="etaDate" value={filters.etaDate} onChange={(v) => setFilter("etaDate", v)} ariaLabel="Filter by SLA End date" />,
     <RiderCombobox key="rider" value={filters.rider} onChange={(id) => setFilter("rider", id)} options={riderOptions} />,
     <FilterSelect
