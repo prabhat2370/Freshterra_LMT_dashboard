@@ -35,7 +35,7 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { loadSession } from "@/lib/auth/session";
 import { downloadBlob } from "@/lib/utils";
-import { buildDashboardQuery } from "./url-state";
+import { buildDashboardQuery, applyStatusFilter, applyTabFilter } from "./url-state";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -343,7 +343,7 @@ export function DashboardView({
     <FilterSelect
       key="status"
       value={filters.status}
-      onChange={(v) => setFilter("status", v)}
+      onChange={(v) => pushState(applyStatusFilter(filters, v), riderTab)}
       placeholder="Select Status"
       ariaLabel="Filter by status"
       options={[...STATUS_FILTER_OPTIONS]}
@@ -461,7 +461,7 @@ export function DashboardView({
               {ORDER_TABS.map(({ label, count }) => (
                 <button
                   key={label}
-                  onClick={() => setFilter("tab", label)}
+                  onClick={() => pushState(applyTabFilter(filters, label), riderTab)}
                   className={`flex h-6 flex-1 items-center justify-center rounded-sm text-xs font-medium leading-4 transition-colors ${
                     filters.tab === label
                       ? "bg-brand-500 text-status-fg"

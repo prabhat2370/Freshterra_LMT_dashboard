@@ -6,6 +6,27 @@ const ORDER_TABS: OrderTab[] = ["Packing", "To Assign", "In Progress", "Done", "
 const RIDER_TABS: RiderShiftTab[] = ["Available", "Assigned", "In Route", "Returning"];
 const PAGE_SIZES = [20, 50, 100];
 
+/** Next filters when the Status dropdown changes. The tab and state are AND-ed
+ *  server-side, and tabs are themselves state-sets (e.g. Done is DELIVERED-only,
+ *  Return is RTO/RETURN_RECEIVED), so a status outside the current tab returned
+ *  nothing. A status is a GLOBAL lifecycle filter → force tab="All" so it always
+ *  finds matches; clearing the status leaves the current tab as-is. */
+export function applyStatusFilter(filters: OrderFilters, status: string): OrderFilters {
+  return {
+    ...filters,
+    status,
+    tab: status ? "All" : filters.tab,
+    page: 1,
+  };
+}
+
+/** Next filters when a Tab is clicked. Tabs and the Status dropdown are the two
+ *  lifecycle-filter modes and are mutually exclusive — picking a tab clears any
+ *  active status so the tab isn't further intersected down to an empty board. */
+export function applyTabFilter(filters: OrderFilters, tab: OrderTab): OrderFilters {
+  return { ...filters, tab, status: "", page: 1 };
+}
+
 export type RawSearchParams = Record<string, string | string[] | undefined>;
 
 const one = (v: string | string[] | undefined): string =>
