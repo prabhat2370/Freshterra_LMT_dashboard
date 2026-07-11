@@ -63,9 +63,8 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
   const [attendanceOpen, setAttendanceOpen] = React.useState(false);
   const [editRecord, setEditRecord] = React.useState<RiderAttendanceRecord | null>(null);
   const openMarkAttendance = () => {
-    const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    const todaySession = rider.attendanceHistory.find((r) => r.dateDay === todayKey) ?? null;
-    setEditRecord(todaySession);
+    const openPunch = rider.attendanceHistory.find((r) => r.checkInIso && !r.checkOutIso) ?? null;
+    setEditRecord(openPunch);
     setAttendanceOpen(true);
   };
   const [canMarkAttendance, setCanMarkAttendance] = React.useState(false);
