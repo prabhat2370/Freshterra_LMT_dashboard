@@ -520,6 +520,7 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
         riderId={rider.uuid ?? rider.id}
         riderName={rider.name}
         storeId={rider.homeStoreId}
+        sessionId={editRecord?.sessionId}
         initialPunchIn={editRecord?.checkInIso}
         initialPunchOut={editRecord?.checkOutIso}
         initialReason={editRecord && editRecord.reason !== "—" ? editRecord.reason : ""}

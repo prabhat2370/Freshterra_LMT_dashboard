@@ -19,6 +19,7 @@ export interface UpdateAttendanceDrawerProps {
   riderName: string;
   storeId?: string;
   onUpdated?: (draft: AttendanceDraft) => void;
+  sessionId?: string;
   initialPunchIn?: string;
   initialPunchOut?: string;
   initialReason?: string;
@@ -343,6 +344,7 @@ export function UpdateAttendanceDrawer({
   riderName,
   storeId,
   onUpdated,
+  sessionId,
   initialPunchIn,
   initialPunchOut,
   initialReason,
@@ -392,6 +394,7 @@ export function UpdateAttendanceDrawer({
       riderId,
       riderName,
       storeId,
+      sessionId,
       punchInTime:  pinDate ? pinDate.toISOString() : "",
       punchOutTime: poutDate ? poutDate.toISOString() : "",
       reason,

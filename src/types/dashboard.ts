@@ -449,6 +449,7 @@ export interface AttendanceDraft {
   riderId:      string;
   riderName:    string;
   storeId?:     string;
+  sessionId?:   string;   // punch id being CORRECTED; absent → mark-present (create)
   punchInTime:  string;
   punchOutTime: string;
   reason:       string;

@@ -741,6 +741,16 @@ export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> 
 }
 
 export async function submitAttendance(draft: AttendanceDraft): Promise<{ ok: true }> {
+  // Editing an EXISTING punch → correction PUT keyed on the punch id. Mark-present
+  // is idempotent (repeat = one open punch), so routing edits through it would
+  // silently collapse them — the corrected/second row would never show.
+  if (draft.sessionId) {
+    return updateAttendanceSession(draft.riderId, draft.sessionId, {
+      punchIn:  draft.punchInTime,
+      punchOut: draft.punchOutTime || undefined,
+      reason:   draft.reason,
+    });
+  }
   const storeId = draft.storeId || (await sessionStoreId()) || undefined;
   await apiRequest<unknown>(ENDPOINTS.riderMarkPresent(draft.riderId), {
     method: "POST",
