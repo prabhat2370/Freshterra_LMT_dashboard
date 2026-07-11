@@ -150,7 +150,10 @@ function orderQueryParams(filters: OrderFilters): Record<string, unknown> {
     q:                filters.orderId,
     delivery_address: filters.address,
     rider_id:         filters.rider,
-    state:            filters.status ? (ORDER_STATUS_TO_API[filters.status] ?? filters.status) : undefined,
+    // Only send `state` for statuses that map to a real API enum value. An
+    // unmapped status (e.g. "RTO Complete", which is driven by tab=returns
+    // instead) sends NO state — never a literal that the API would 422 on.
+    state:            ORDER_STATUS_TO_API[filters.status] ?? undefined,
     dispatch_class:   filters.orderClass ? filters.orderClass.toUpperCase() : undefined,
     payment_mode:     filters.paymentSearch ? filters.paymentSearch.toUpperCase() : undefined,
     sla_status:       ORDER_SLA_TO_API[filters.timelineStatus] ?? undefined,

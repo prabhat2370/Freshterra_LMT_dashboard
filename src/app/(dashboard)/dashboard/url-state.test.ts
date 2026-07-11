@@ -21,6 +21,13 @@ describe("applyStatusFilter", () => {
     expect(next.tab).toBe("In Progress");
     expect(next.page).toBe(1);
   });
+
+  it("routes 'RTO Complete' to the Return tab (RTO + RETURN_RECEIVED set)", () => {
+    const next = applyStatusFilter({ ...DEFAULT_FILTERS, tab: "All" as const }, "RTO Complete");
+    expect(next.tab).toBe("Return");
+    expect(next.status).toBe("RTO Complete");
+    expect(next.page).toBe(1);
+  });
 });
 
 describe("applyTabFilter", () => {

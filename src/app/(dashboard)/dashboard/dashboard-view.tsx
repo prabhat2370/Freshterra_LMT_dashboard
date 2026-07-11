@@ -59,7 +59,7 @@ import { FilterSelect } from "@/app/(dashboard)/riders/roster-filters";
 
 const STATUS_FILTER_OPTIONS: OrderStatus[] = [
   "To be Packed", "Ready", "Assigned", "Out for Delivery",
-  "Delivery Attempted", "Delivered", "RTO",
+  "Delivery Attempted", "Delivered", "RTO", "RTO Complete",
 ];
 
 const ASSIGNABLE_STATUSES: readonly OrderStatus[] = ["Ready", "Assigned"];
