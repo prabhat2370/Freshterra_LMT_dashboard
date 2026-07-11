@@ -12,13 +12,6 @@ const PAGE_SIZES = [20, 50, 100];
  *  nothing. A status is a GLOBAL lifecycle filter → force tab="All" so it always
  *  finds matches; clearing the status leaves the current tab as-is. */
 export function applyStatusFilter(filters: OrderFilters, status: string): OrderFilters {
-  // "RTO Complete" is not a filterable state on its own (RTO_COMPLETE /
-  // RETURN_RECEIVED aren't in the API `state` enum). It denotes the completed-
-  // return set = RTO + RETURN_RECEIVED, which the Returns tab already returns —
-  // so route it to the Return tab (no `state` sent; see orderQueryParams).
-  if (status === "RTO Complete") {
-    return { ...filters, tab: "Return", status, page: 1 };
-  }
   return {
     ...filters,
     status,

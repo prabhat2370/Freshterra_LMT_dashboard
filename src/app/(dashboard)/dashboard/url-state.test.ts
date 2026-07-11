@@ -22,9 +22,9 @@ describe("applyStatusFilter", () => {
     expect(next.page).toBe(1);
   });
 
-  it("routes 'RTO Complete' to the Return tab (RTO + RETURN_RECEIVED set)", () => {
-    const next = applyStatusFilter({ ...DEFAULT_FILTERS, tab: "All" as const }, "RTO Complete");
-    expect(next.tab).toBe("Return");
+  it("treats 'RTO Complete' like any status (forces All; fetchOrders filters the returns set)", () => {
+    const next = applyStatusFilter({ ...DEFAULT_FILTERS, tab: "Done" as const }, "RTO Complete");
+    expect(next.tab).toBe("All");
     expect(next.status).toBe("RTO Complete");
     expect(next.page).toBe(1);
   });

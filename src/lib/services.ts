@@ -171,9 +171,37 @@ const ORDER_SLA_TO_API: Record<string, string> = {
   "Breach":   "BREACHED",
 };
 
+const EMPTY_TAB_COUNTS = { packing: 0, toAssign: 0, inProgress: 0, done: 0, return: 0, all: 0 };
+
 export async function fetchOrders(filters: OrderFilters): Promise<OrdersResponse> {
-  const baseParams = orderQueryParams(filters);
   const storeId = filters.storeId || (await sessionStoreIds()).find((s) => s !== "*");
+
+  // "RTO Complete" = completed returns only (RETURN_RECEIVED / RTO_COMPLETE),
+  // excluding in-progress RTO. Those states aren't in the API `state=` enum and
+  // tab=returns bundles RTO + RETURN_RECEIVED, so fetch the (small) returns set
+  // and keep only the rows whose mapped status is "RTO Complete", then paginate
+  // client-side. (A backend `state=RETURN_RECEIVED` filter would remove this.)
+  if (filters.status === "RTO Complete") {
+    const [raw, summary] = await Promise.all([
+      apiRequest<RawShipmentsPage>(
+        `${ENDPOINTS.shipments}${buildQuery({ tab: "returns", store_id: storeId || undefined, page: 1, page_size: 200 })}`,
+      ).catch(() => null),
+      apiRequest<RawShipmentsSummary>(
+        `${ENDPOINTS.shipmentsSummary}${buildQuery({ store_id: storeId })}`,
+      ).catch(() => null),
+    ]);
+    const completed = raw
+      ? adaptShipmentsPage(raw).orders.filter((o) => o.status === "RTO Complete")
+      : [];
+    const start = (filters.page - 1) * filters.pageSize;
+    return {
+      orders: completed.slice(start, start + filters.pageSize),
+      totalCount: completed.length,
+      tabCounts: summary ? adaptShipmentsSummary(summary) : EMPTY_TAB_COUNTS,
+    };
+  }
+
+  const baseParams = orderQueryParams(filters);
 
   const [raw, summary] = await Promise.all([
     apiRequest<RawShipmentsPage>(
@@ -190,7 +218,7 @@ export async function fetchOrders(filters: OrderFilters): Promise<OrdersResponse
 
   const result: OrdersResponse = raw
     ? adaptShipmentsPage(raw)
-    : { orders: [], totalCount: 0, tabCounts: { packing: 0, toAssign: 0, inProgress: 0, done: 0, return: 0, all: 0 } };
+    : { orders: [], totalCount: 0, tabCounts: EMPTY_TAB_COUNTS };
   return {
     ...result,
     tabCounts: summary ? adaptShipmentsSummary(summary) : result.tabCounts,
