@@ -31,4 +31,15 @@ describe("Returns tab contract", () => {
     expect(res.tabCounts.return).toBe(13);
     expect(res.totalCount).toBe(13);
   });
+
+  // Return tab = RTO + RETURN_RECEIVED. RETURN_RECEIVED is a real state the board
+  // must render (else it falls back to the wrong "To be Packed" label).
+  it("maps RETURN_RECEIVED to a real status, not the default", () => {
+    const raw = {
+      tab: "returns", total: 1,
+      items: [{ shipment_id: "s1", saleor_order_id: "o1", state: "RETURN_RECEIVED" }],
+    } as unknown as RawShipmentsPage;
+    const res = adaptShipmentsPage(raw);
+    expect(res.orders[0].status).toBe("RTO Complete");
+  });
 });

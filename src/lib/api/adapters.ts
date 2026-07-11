@@ -402,6 +402,7 @@ const ORDER_STATUS_MAP: Record<string, OrderStatus> = {
   failed:                     "Delivery Attempted",
   rto:                        "RTO",
   rto_complete:               "RTO Complete",
+  return_received:            "RTO Complete",
   out_for_pickup:             "Out for Pickup",
   pickup_completed:           "Pickup Completed",
 };
