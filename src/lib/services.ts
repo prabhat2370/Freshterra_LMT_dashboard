@@ -702,7 +702,14 @@ export async function fetchRiderDetail(id: string): Promise<RiderDetail | null> 
     const transient = e instanceof ApiError && (e.status >= 500 || e.status === 0);
     if (!transient) { redirectOnAuthError(e); throw e; }
     try {
-      const listRaw = await apiRequest<RawRidersPage>(ENDPOINTS.riders);
+      // Fetch the FULL bounded roster (pageSize = API max 200), not the default
+      // page. Bug (Yoyo, FRES): the default /riders returns only page 1 of 50 while
+      // the unscoped roster spans all stores (57+ riders), so a rider on page 2+ was
+      // never found here → fetchRiderDetail returned null → the profile 404'd whenever
+      // support-context 500'd. 200 covers the current all-store roster in one call.
+      const listRaw = await apiRequest<RawRidersPage>(
+        `${ENDPOINTS.riders}${buildQuery({ page: 1, pageSize: ROSTER_BUCKET_FETCH_SIZE })}`,
+      );
       const match = (listRaw.items ?? []).find(
         (r: RawRider) => r.id === id || r.rider_code === id,
       );
