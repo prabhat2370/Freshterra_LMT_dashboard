@@ -107,19 +107,44 @@ export async function fetchMetrics(storeIdOverride?: string): Promise<DashboardM
     (await apiRequest<RawShipmentsPage>(
       `${ENDPOINTS.shipments}${buildQuery({ tab, store_id: storeId || undefined, page: 1, page_size: 1 })}`,
     )).total ?? 0;
-  const breachCount = async (path: string) => {
-    const items = (await apiRequest<{ items?: { store_id?: string }[] }>(path)).items ?? [];
-    return storeId ? items.filter((it) => it.store_id === storeId).length : items.length;
+
+  // "Orders at Risk" and "Breaches" must reconcile with the Timelines column in
+  // the order table, so we classify every live shipment with the SAME adapter
+  // the table uses (adaptShipmentsPage → monitoringStatus) rather than counting
+  // the tier1/tier2 breach-event feeds. Those feeds are append-until-dismissed
+  // snapshots that don't recompute when an order's SLA status moves on, so they
+  // drift out of step with the table (FRES-1048). We page through all shipments
+  // because there is no server-side SLA-bucket aggregate. `total` from page 1 is
+  // reused as the "all" order count for the completion %.
+  const slaCounts = async () => {
+    const PAGE_SIZE = 200;
+    let atRisk = 0;
+    let breached = 0;
+    let total = 0;
+    let page = 1;
+    for (;;) {
+      const raw = await apiRequest<RawShipmentsPage>(
+        `${ENDPOINTS.shipments}${buildQuery({ tab: "all", store_id: storeId || undefined, page, page_size: PAGE_SIZE })}`,
+      );
+      total = raw.total ?? total;
+      const orders = adaptShipmentsPage(raw).orders;
+      for (const o of orders) {
+        if (!o.monitoringKnown) continue;
+        if (o.monitoringStatus === "At Risk") atRisk++;
+        else if (o.monitoringStatus === "Breach") breached++;
+      }
+      if (orders.length < PAGE_SIZE || page * PAGE_SIZE >= total) break;
+      page++;
+    }
+    return { atRisk, breached, total };
   };
 
-  const [summary, allOrders, doneOrders, atRisk, breached, presence] = await Promise.all([
+  const [summary, sla, doneOrders, presence] = await Promise.all([
     storeId
       ? apiRequest<RawStoreSummary>(ENDPOINTS.storeSummary(storeId)).catch(() => null)
       : Promise.resolve(null),
-    shipTotal("all").catch(() => 0),
+    slaCounts().catch(() => ({ atRisk: 0, breached: 0, total: 0 })),
     shipTotal("done").catch(() => 0),
-    breachCount(ENDPOINTS.breachesTier1).catch(() => 0),
-    breachCount(ENDPOINTS.breachesTier2).catch(() => 0),
     storeId
       ? apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId)).catch(() => null)
       : Promise.resolve(null),
@@ -127,7 +152,7 @@ export async function fetchMetrics(storeIdOverride?: string): Promise<DashboardM
 
   const s = summary?.shipments ?? undefined;
   const c = presence?.counts ?? {};
-  const derivedCompletion = allOrders > 0 ? Math.round((doneOrders / allOrders) * 100) : 0;
+  const derivedCompletion = sla.total > 0 ? Math.round((doneOrders / sla.total) * 100) : 0;
 
   const onShift =
     (c.available ?? 0) + (c.assigned ?? 0) + (c.out_for_delivery ?? 0) + (c.returning ?? 0);
@@ -135,8 +160,8 @@ export async function fetchMetrics(storeIdOverride?: string): Promise<DashboardM
   return {
     ordersToday:    s?.created ?? 0,
     completionPct:  s?.completion_rate != null ? Math.round(s.completion_rate * 100) : derivedCompletion,
-    ordersAtRisk:   atRisk,
-    breaches:       breached,
+    ordersAtRisk:   sla.atRisk,
+    breaches:       sla.breached,
     activeRiders:   onShift,
     idleRiders:     c.available ?? 0,
     inactiveRiders: (c.other ?? 0) + (c.location_issue ?? 0),
@@ -608,19 +633,26 @@ export async function fetchRiderRosterMetrics(storeIdOverride?: string): Promise
     (await apiRequest<RawRidersPage>(`${ENDPOINTS.riders}${buildQuery({ store_id: storeId, ...q })}`)).total ?? 0;
   const todayIST = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-  const [total, onboarded, pending, presentToday, roster] = await Promise.all([
+  const [total, onboarded, pending, roster] = await Promise.all([
     count({ page: 1, pageSize: 1 }).catch(() => 0),
     count({ kyc_status: "APPROVED", page: 1, pageSize: 1 }).catch(() => 0),
     count({ kyc_status: "PENDING", page: 1, pageSize: 1 }).catch(() => 0),
-    count({ present_on: todayIST, page: 1, pageSize: 1 }).catch(() => 0),
     apiRequest<RawRidersPage>(
       `${ENDPOINTS.riders}${buildQuery({ store_id: storeId, page: 1, pageSize: ROSTER_BUCKET_FETCH_SIZE })}`,
     ).catch(() => null),
   ]);
 
-  const active = roster
-    ? adaptRidersPage(roster).rows.filter((r) => r.currentStatus === "Active").length
-    : 0;
+  const rows = roster ? adaptRidersPage(roster).rows : [];
+  const active = rows.filter((r) => r.currentStatus === "Active").length;
+  // "Present Today" = present at any point today: currently on shift (status is
+  // not "Not Present") OR last seen today. Derived from the roster's live status
+  // + last-present day — the same signals the roster table's Current Status and
+  // "Last Present On Date" filter use — so the KPI reconciles with the table.
+  // (The old `present_on` attendance-session count diverged: active riders with
+  // no recorded punch session showed 0 — FRES-1051.)
+  const presentToday = rows.filter(
+    (r) => r.currentStatus !== "Not Present" || r.lastPresentDay === todayIST,
+  ).length;
 
   return { totalRiders: total, onboarded, pending, presentToday, active };
 }
