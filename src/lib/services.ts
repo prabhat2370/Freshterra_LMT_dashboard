@@ -387,7 +387,15 @@ export async function fetchRiderShiftCounts(): Promise<RiderTabCounts> {
 export async function fetchStoreList(): Promise<RawStoreListItem[]> {
   try {
     const raw = await apiRequest<RawStoreList>(ENDPOINTS.storeList);
-    return raw.items ?? [];
+    const items = raw.items ?? [];
+    // `/rider/stores` returns every store to everyone, so the store list must be
+    // scoped to what the user's token allows: `storeIds` containing "*" (or no
+    // scope claim at all) => all stores; otherwise only the assigned store(s).
+    // This is what makes an admin see all stores while a store-scoped user sees
+    // just theirs after login.
+    const allowed = await sessionStoreIds();
+    if (allowed.length === 0 || allowed.includes("*")) return items;
+    return items.filter((s) => allowed.includes(s.store_id));
   } catch {
     return [];
   }
