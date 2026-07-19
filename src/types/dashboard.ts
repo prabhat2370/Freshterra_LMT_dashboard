@@ -16,11 +16,16 @@ export type OrderStatus =
   | "Delivery Attempted"
   | "RTO"
   | "RTO Complete"
+  | "Cancelled"
   | "Out for Pickup"
   | "Pickup Completed"
   | "In Store"
   | "On Track"
   | "At Risk";
+
+// Shipment kind, as returned by the backend (`kind`): a forward delivery vs a
+// return pickup. Used to badge the row and derive return-specific behaviour.
+export type ShipmentKind = "FORWARD" | "RETURN";
 
 export type OrderTab      = "Packing" | "To Assign" | "In Progress" | "Done" | "Return" | "All";
 export type RiderShiftTab = "Available" | "Assigned" | "In Route" | "Returning";
@@ -204,6 +209,7 @@ export interface Order {
   deliveryLat?:     number | null;
   deliveryLng?:     number | null;
   isReturn?:        boolean;
+  kind?:            ShipmentKind;
   eta:              string;
   delayMinutes:     number;
   orderValue:       number;
@@ -214,7 +220,14 @@ export interface Order {
   monitoringKnown?: boolean;
   rider:            AssignedRider | null;
   payment:          { type: PaymentType; amount: number };
+  // Raw backend state enum (e.g. PACKED, RETURN_APPROVED) — used for filtering.
+  state?:           string;
+  // Internal display status derived from `state` — used for colour + lifecycle
+  // logic (assignability, CTA gating). Kept for logic; NOT the display text.
   status:           OrderStatus;
+  // Human, kind-aware label from the backend (`status_label`/`statusLabel`).
+  // Render THIS in the status column. Falls back to `status` when absent.
+  statusLabel?:     string;
   items:            OrderItem[];
   timeline:         OrderEvent[];
 }
@@ -348,6 +361,8 @@ export interface RiderCurrentOrder {
   date:     string;
   dateDay:  string;
   status:   OrderStatus;
+  statusLabel?: string;
+  kind?:    ShipmentKind;
   monitoringStatus: MonitoringStatus;
   monitoringKnown:  boolean;
 }

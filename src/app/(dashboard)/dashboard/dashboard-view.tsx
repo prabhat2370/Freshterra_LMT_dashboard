@@ -265,7 +265,16 @@ export function DashboardView({
       ),
     },
     { id: "status", header: "Status", width: "143px",
-      cell: (o) => <StatusBadge status={o.status} className="w-[108px]" /> },
+      cell: (o) => (
+        <div className="flex flex-col items-start gap-1">
+          {o.kind === "RETURN" && (
+            <span className="inline-flex h-4 items-center justify-center rounded-[4px] border border-status-pickup/40 bg-status-pickup/10 px-1 text-[9px] font-semibold uppercase leading-none tracking-wide text-status-pickup">
+              Return
+            </span>
+          )}
+          <StatusBadge status={o.status} label={o.statusLabel} className="w-[108px]" />
+        </div>
+      ) },
     { id: "class", header: "Class", width: "143px",
       cell: (o) => {
         const cls =

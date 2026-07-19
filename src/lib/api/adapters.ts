@@ -16,6 +16,7 @@ import type {
   RiderCurrentOrder,
   DispatchSettings,
   OrderStatus,
+  ShipmentKind,
   OrderItem,
   OrderEvent,
   EventActor,
@@ -69,6 +70,8 @@ export interface RawShipment {
   saleor_order_id: string;
   store_id: string;
   state: string;
+  status_label?: string | null;
+  kind?: string | null;
   rider_id: string | null;
   rider_name?: string | null;
   rider_phone?: string | null;
@@ -220,6 +223,12 @@ export interface RawShipmentDetail {
   saleor_fulfillment_id?: string;
   store_id: string;
   state: string;
+  // Backend sends `statusLabel` (camelCase) on the detail object per the API
+  // contract; `status_label` kept as a defensive alias. Both are optional
+  // because the detail endpoint may not carry them yet (staging lag).
+  statusLabel?: string | null;
+  status_label?: string | null;
+  kind?: string | null;
   rider_id: string | null;
   rider_name?: string | null;
   rider_phone?: string | null;
@@ -246,6 +255,8 @@ export interface RawRiderShipment {
   delivery_note?: string | null;
   erp_delivery_note?: string;
   state: string;
+  status_label?: string | null;
+  kind?: string | null;
   store_id: string;
   delivery_address_line1: string;
   delivery_address_pincode: string;
@@ -389,11 +400,20 @@ export interface RawPresencePage {
 }
 
 
+// Maps the raw backend state enum to the internal display status. This is used
+// for COLOUR and lifecycle LOGIC (assignability, CTA gating) — NOT for the
+// status text shown to users, which now comes from the backend `status_label`.
+// `state` is the same for a forward delivery and a return pickup (the label
+// differs by kind), so colours are keyed on state and shared across kinds.
 const ORDER_STATUS_MAP: Record<string, OrderStatus> = {
+  created:                    "To be Packed",
   awaiting_pack_confirm:      "To be Packed",
   packing_started:            "To be Packed",
   pending_manual_assignment:  "Ready",
   packed:                     "Ready",
+  // A return awaiting a rider (RETURN_APPROVED) sits in the to-assign queue and
+  // must be assignable, so it maps to "Ready" like a packed forward order.
+  return_approved:            "Ready",
   assigned:                   "Assigned",
   picked:                     "Picked",
   out_for_delivery:           "Out for Delivery",
@@ -403,9 +423,19 @@ const ORDER_STATUS_MAP: Record<string, OrderStatus> = {
   rto:                        "RTO",
   rto_complete:               "RTO Complete",
   return_received:            "RTO Complete",
+  cancelled:                  "Cancelled",
   out_for_pickup:             "Out for Pickup",
   pickup_completed:           "Pickup Completed",
 };
+
+// Normalises the backend `kind` (FORWARD/RETURN). When absent (e.g. the detail
+// endpoint may omit it), falls back to the `is_return` flag.
+function adaptKind(rawKind: string | null | undefined, isReturn: boolean): ShipmentKind {
+  const k = (rawKind ?? "").toUpperCase();
+  if (k === "RETURN") return "RETURN";
+  if (k === "FORWARD") return "FORWARD";
+  return isReturn ? "RETURN" : "FORWARD";
+}
 
 export const ORDER_STATUS_TO_API: Record<string, string> = {
   "To be Packed":       "AWAITING_PACK_CONFIRM",
@@ -448,7 +478,11 @@ function adaptDispatchClass(raw: string | null | undefined): DispatchClass {
 
 function adaptSlaStatus(raw: string | null | undefined): MonitoringStatus {
   const s = (raw ?? "").toUpperCase();
-  if (s === "BREACHED" || s === "BREACH") return "Breach";
+  // Keep in step with resolveMonitoringStatus (detail adapter): a "Delayed"
+  // timeline is any breached SLA state, so DELAYED/CRITICAL count as Breach too.
+  // Otherwise the list undercounts and the Breaches KPI drifts below the true
+  // total of delayed orders.
+  if (s === "BREACHED" || s === "BREACH" || s === "DELAYED" || s === "CRITICAL") return "Breach";
   if (s === "AT_RISK")                    return "At Risk";
   return "On Time";
 }
@@ -525,6 +559,8 @@ export function adaptShipment(raw: RawShipment): Order {
   const addr = [raw.delivery_address_line1, raw.delivery_address_pincode]
     .filter(Boolean)
     .join(" ");
+  const kind = adaptKind(raw.kind, false);
+  const status = mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed");
   return {
     id:              raw.saleor_order_id,
     shipmentId:      raw.shipment_id,
@@ -534,7 +570,13 @@ export function adaptShipment(raw: RawShipment): Order {
     deliveryAddress: addr,
     fullAddress:     addr,
     orderValue:      raw.item_total_inr ?? raw.cod_amount_inr ?? 0,
-    status:          mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed"),
+    state:           raw.state,
+    status,
+    // Display the backend's kind-aware label; fall back to the state-mapped
+    // status so the column is never blank if the label is missing.
+    statusLabel:     raw.status_label ?? status,
+    kind,
+    isReturn:        kind === "RETURN",
     payment: {
       type:   raw.payment_mode === "PREPAID" ? "Prepaid" : "COD",
       amount: raw.payment_mode === "PREPAID" ? (raw.item_total_inr ?? 0) : (raw.cod_amount_inr ?? 0),
@@ -647,6 +689,13 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
     ? { id: o?.rider?.id ?? raw.rider_id ?? "", name: riderName, phone: riderPhone }
     : null;
 
+  const isReturn = raw.is_return === true
+    || (raw.state ?? "").toUpperCase() === "RTO"
+    || (raw.state ?? "").toUpperCase() === "FAILED"
+    || RETURN_STATES.has((raw.state ?? "").toUpperCase());
+  const status = mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed");
+  const kind = adaptKind(raw.kind, isReturn);
+
   return {
     id:              raw.saleor_order_id,
     shipmentId:      raw.shipment_id,
@@ -662,10 +711,8 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
     fullAddress:     dd?.address ?? "",
     deliveryLat:     raw.delivery_lat ?? null,
     deliveryLng:     raw.delivery_lng ?? null,
-    isReturn:        raw.is_return === true
-                  || (raw.state ?? "").toUpperCase() === "RTO"
-                  || (raw.state ?? "").toUpperCase() === "FAILED"
-                  || RETURN_STATES.has((raw.state ?? "").toUpperCase()),
+    isReturn,
+    kind,
     eta:             resolveEta(raw, o?.edd_text ?? (raw.sla_end_at ? fmtDateTime(raw.sla_end_at) : null)),
     delayMinutes:    resolveDelayMinutes(raw),
     orderValue,
@@ -678,7 +725,11 @@ export function adaptShipmentDetail(raw: RawShipmentDetail): Order {
       type:   dd?.payment_mode === "PREPAID" ? "Prepaid" : "COD",
       amount: orderValue,
     },
-    status:          mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed"),
+    state:           raw.state,
+    status,
+    // Prefer the backend label (camelCase per contract, snake_case alias);
+    // fall back to the state-mapped status when the detail endpoint omits it.
+    statusLabel:     raw.statusLabel ?? raw.status_label ?? status,
     items,
     timeline,
   };
@@ -832,6 +883,7 @@ export function adaptShipmentLogs(raw: RawShipmentLogs, resolvedRiderName?: stri
 
 export function adaptRiderShipment(raw: RawRiderShipment): RiderCurrentOrder {
   const dateIso = raw.delivered_at ?? raw.assigned_at ?? raw.created_at;
+  const status = mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed");
   return {
     orderId:  raw.shipment_id,
     deliveryNote: raw.delivery_note ?? raw.erp_delivery_note ?? undefined,
@@ -840,7 +892,9 @@ export function adaptRiderShipment(raw: RawRiderShipment): RiderCurrentOrder {
       .join(" "),
     date:     fmtDateTime(dateIso),
     dateDay:  dateIso ? istDay(dateIso) : "",
-    status:   mapStatus(ORDER_STATUS_MAP, raw.state, "To be Packed"),
+    status,
+    statusLabel: raw.status_label ?? status,
+    kind:     adaptKind(raw.kind, false),
     monitoringStatus: adaptSlaStatus(raw.sla_status),
     monitoringKnown:  raw.sla_status != null && raw.sla_status !== "",
   };

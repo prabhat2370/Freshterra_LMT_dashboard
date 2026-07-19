@@ -16,6 +16,7 @@ type OrderBadgeStatus =
   | "Delivery attempted"
   | "RTO"
   | "RTO Complete"
+  | "Cancelled"
   | "Out for Pickup"
   | "Pickup Completed";
 
@@ -55,6 +56,7 @@ const STATUS_MAP: Record<BadgeStatus, StatusStyle> = {
   "Delivery attempted":  { kind: "solid", bg: "bg-status-attempted" },
   "RTO":                 { kind: "solid", bg: "bg-status-rto" },
   "RTO Complete":        { kind: "solid", bg: "bg-status-rto" },
+  "Cancelled":           { kind: "soft", bg: "bg-grey-100", fg: "text-text-secondary" },
   "Out for Pickup":      { kind: "solid", bg: "bg-status-pickup" },
   "Pickup Completed":    { kind: "solid", bg: "bg-status-pickup" },
 

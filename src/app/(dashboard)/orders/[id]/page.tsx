@@ -42,7 +42,12 @@ export default async function OrderDetailsPage({ params }: OrderDetailsPageProps
         badges={
           <>
             <StatusBadge status={order.monitoringStatus} />
-            <StatusBadge status={order.status} />
+            {order.kind === "RETURN" && (
+              <span className="inline-flex h-5 items-center justify-center rounded-[6px] border border-status-pickup/40 bg-status-pickup/10 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-status-pickup">
+                Return
+              </span>
+            )}
+            <StatusBadge status={order.status} label={order.statusLabel} />
             <span className="flex items-center">
               <span className="text-[12px] font-normal leading-[140%] tracking-[0px] text-text-grey">{order.merchant}</span>
               <span className="px-2 font-[family-name:var(--font-roboto)] text-[12px] font-normal leading-[16px] tracking-[0px] text-[#5C8A94]">•</span>

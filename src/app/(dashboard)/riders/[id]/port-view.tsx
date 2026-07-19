@@ -232,7 +232,16 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
       id: "orderStatus",
       header: "Order Status",
       width: "30%",
-      cell: (row) => <StatusBadge status={row.status} className="w-[108px]" />,
+      cell: (row) => (
+        <div className="flex flex-col items-start gap-1">
+          {row.kind === "RETURN" && (
+            <span className="inline-flex h-4 items-center justify-center rounded-[4px] border border-status-pickup/40 bg-status-pickup/10 px-1 text-[9px] font-semibold uppercase leading-none tracking-wide text-status-pickup">
+              Return
+            </span>
+          )}
+          <StatusBadge status={row.status} label={row.statusLabel} className="w-[108px]" />
+        </div>
+      ),
     },
     {
       id: "date",
