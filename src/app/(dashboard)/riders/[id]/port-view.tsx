@@ -239,7 +239,7 @@ export function PortView({ rider, stores }: { rider: RiderDetail; stores: RawSto
               Return
             </span>
           )}
-          <StatusBadge status={row.status} label={row.statusLabel} className="w-[108px]" />
+          <StatusBadge status={row.status} label={row.statusLabel} className="min-w-[108px]" />
         </div>
       ),
     },

@@ -320,8 +320,8 @@ export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: 
   if (!storeId) {
     return {
       riders: [], totalCount: 0,
-      tabCounts: { available: 0, assigned: 0, inRoute: 0, returning: 0 },
-      sections: { available: [], assigned: [], inRoute: [], returning: [] },
+      tabCounts: { available: 0, assigned: 0, inRoute: 0, returning: 0, onBreak: 0 },
+      sections: { available: [], assigned: [], inRoute: [], returning: [], onBreak: [] },
     };
   }
 
@@ -333,11 +333,13 @@ export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: 
   const assignedRiders  = (presenceRaw?.sections?.assigned         ?? []).map(adaptPresenceRider);
   const inRouteRiders   = (presenceRaw?.sections?.out_for_delivery ?? []).map(adaptPresenceRider);
   const returningRiders = (presenceRaw?.sections?.returning        ?? []).map(adaptPresenceRider);
+  const onBreakRiders   = (presenceRaw?.sections?.on_break         ?? []).map(adaptPresenceRider);
 
   const tabRiders =
     status === "Assigned"  ? assignedRiders :
     status === "In Route"  ? inRouteRiders :
     status === "Returning" ? returningRiders :
+    status === "On Break"  ? onBreakRiders :
     availableRiders;
 
   return {
@@ -348,8 +350,9 @@ export async function fetchShiftRiders(status: RiderShiftTab, storeIdOverride?: 
       assigned:  assignedRiders.length,
       inRoute:   inRouteRiders.length,
       returning: returningRiders.length,
+      onBreak:   onBreakRiders.length,
     },
-    sections: { available: availableRiders, assigned: assignedRiders, inRoute: inRouteRiders, returning: returningRiders },
+    sections: { available: availableRiders, assigned: assignedRiders, inRoute: inRouteRiders, returning: returningRiders, onBreak: onBreakRiders },
   };
 }
 
@@ -375,12 +378,12 @@ export async function setAutoAssignEnabled(enabled: boolean, storeIdOverride?: s
 
 export async function fetchRiderShiftCounts(): Promise<RiderTabCounts> {
   const storeId = await sessionStoreId();
-  if (!storeId) return { available: 0, assigned: 0, inRoute: 0, returning: 0 };
+  if (!storeId) return { available: 0, assigned: 0, inRoute: 0, returning: 0, onBreak: 0 };
   try {
     const raw = await apiRequest<RawPresencePage>(ENDPOINTS.storePresence(storeId));
     return adaptPresenceCounts(raw);
   } catch {
-    return { available: 0, assigned: 0, inRoute: 0, returning: 0 };
+    return { available: 0, assigned: 0, inRoute: 0, returning: 0, onBreak: 0 };
   }
 }
 
@@ -624,11 +627,15 @@ export async function fetchEligibleRiders(storeId?: string): Promise<EligibleRid
         ?? (raw as { riders?: RawAvailableRider[] } | null)?.riders
         ?? (raw as { data?: RawAvailableRider[] } | null)?.data
         ?? []));
+  // `/riders/available` is the authoritative eligibility source: the backend
+  // now includes in-store "batchers" (a rider holding one pre-departure
+  // ASSIGNED/PICKED shipment) and has already applied every assign gate. We must
+  // NOT re-exclude riders with active_shipments > 0 — that filter is exactly
+  // what hid an in-store rider with one shipment from the assign modal
+  // (FRES-1024). Keep only the in-store guard.
   const eligible = list.filter((r) => {
     const status = (r.status ?? "").toUpperCase();
-    const inStore = status === "AVAILABLE_IN_STORE" || status.endsWith("IN_STORE");
-    const busy = (r.active_shipments ?? r.active_shipments_count ?? 0) > 0;
-    return inStore && !busy;
+    return status === "AVAILABLE_IN_STORE" || status.endsWith("IN_STORE");
   });
   return eligible
     .map(adaptAvailableRider)

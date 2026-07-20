@@ -28,7 +28,7 @@ export type OrderStatus =
 export type ShipmentKind = "FORWARD" | "RETURN";
 
 export type OrderTab      = "Packing" | "To Assign" | "In Progress" | "Done" | "Return" | "All";
-export type RiderShiftTab = "Available" | "Assigned" | "In Route" | "Returning";
+export type RiderShiftTab = "Available" | "Assigned" | "In Route" | "Returning" | "On Break";
 
 
 export interface DashboardMetrics {
@@ -55,6 +55,7 @@ export interface RiderTabCounts {
   assigned:  number;
   inRoute:   number;
   returning: number;
+  onBreak:   number;
 }
 
 export interface OrderItem {
@@ -261,7 +262,7 @@ export interface RidersResponse {
   riders:     ShiftRider[];
   totalCount: number;
   tabCounts:  RiderTabCounts;
-  sections?:  { available: ShiftRider[]; assigned: ShiftRider[]; inRoute: ShiftRider[]; returning: ShiftRider[] };
+  sections?:  { available: ShiftRider[]; assigned: ShiftRider[]; inRoute: ShiftRider[]; returning: ShiftRider[]; onBreak: ShiftRider[] };
 }
 
 export interface RosterResponse {

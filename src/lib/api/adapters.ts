@@ -385,6 +385,7 @@ export interface RawPresencePage {
     in_store?: number;
     out_for_delivery?: number;
     returning?: number;
+    on_break?: number;
     location_issue?: number;
     other?: number;
   };
@@ -394,6 +395,7 @@ export interface RawPresencePage {
     in_store?: RawPresenceRider[];
     out_for_delivery?: RawPresenceRider[];
     returning?: RawPresenceRider[];
+    on_break?: RawPresenceRider[];
     location_issue?: RawPresenceRider[];
     other?: RawPresenceRider[];
   };
@@ -916,6 +918,7 @@ const PRESENCE_SECTION: Record<RiderShiftTab, keyof RawPresencePage["sections"]>
   "Assigned":  "assigned",
   "In Route":  "out_for_delivery",
   "Returning": "returning",
+  "On Break":  "on_break",
 };
 
 export function adaptPresencePage(
@@ -932,6 +935,7 @@ export function adaptPresencePage(
       assigned:  counts.assigned         ?? 0,
       inRoute:   counts.out_for_delivery ?? 0,
       returning: counts.returning        ?? 0,
+      onBreak:   counts.on_break         ?? 0,
     } satisfies RiderTabCounts,
   };
 }
@@ -943,6 +947,7 @@ export function adaptPresenceCounts(raw: RawPresencePage): RiderTabCounts {
     assigned:  counts.assigned         ?? 0,
     inRoute:   counts.out_for_delivery ?? 0,
     returning: counts.returning        ?? 0,
+    onBreak:   counts.on_break         ?? 0,
   };
 }
 

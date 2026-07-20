@@ -172,7 +172,7 @@ export function DashboardView({
   const orders      = ordersData?.orders     ?? [];
   const visibleOrders = orders;
   const tabCounts   = ordersData?.tabCounts;
-  const riderSectionKey = riderTab === "Assigned" ? "assigned" : riderTab === "In Route" ? "inRoute" : riderTab === "Returning" ? "returning" : "available";
+  const riderSectionKey = riderTab === "Assigned" ? "assigned" : riderTab === "In Route" ? "inRoute" : riderTab === "Returning" ? "returning" : riderTab === "On Break" ? "onBreak" : "available";
   const riders      = ridersData?.sections?.[riderSectionKey] ?? ridersData?.riders ?? [];
   const riderCounts = ridersData?.tabCounts;
   const totalOrders = ordersData?.totalCount ?? 0;
@@ -231,6 +231,7 @@ export function DashboardView({
     { label: "Assigned",  count: riderCounts?.assigned  ?? 0 },
     { label: "In Route",  count: riderCounts?.inRoute   ?? 0 },
     { label: "Returning", count: riderCounts?.returning ?? 0 },
+    { label: "On Break",  count: riderCounts?.onBreak   ?? 0 },
   ];
 
   const orderColumns: ColumnDef<Order>[] = [
@@ -264,7 +265,7 @@ export function DashboardView({
         <span className="text-[12px] font-normal leading-[140%] text-[#000000]">Unassigned</span>
       ),
     },
-    { id: "status", header: "Status", width: "143px",
+    { id: "status", header: "Status", width: "172px",
       cell: (o) => (
         <div className="flex flex-col items-start gap-1">
           {o.kind === "RETURN" && (
@@ -272,7 +273,7 @@ export function DashboardView({
               Return
             </span>
           )}
-          <StatusBadge status={o.status} label={o.statusLabel} className="w-[108px]" />
+          <StatusBadge status={o.status} label={o.statusLabel} className="min-w-[108px]" />
         </div>
       ) },
     { id: "class", header: "Class", width: "143px",
@@ -510,7 +511,7 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="flex h-full w-[358px] shrink-0 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
+        <div className="flex h-full w-[460px] shrink-0 flex-col overflow-hidden rounded-[length:var(--radius-panel)] border border-grey-200 bg-card">
 
           <div className="flex shrink-0 gap-3 px-4 pb-1 pt-3">
             <StatCard compact label="Active Riders"   value={metrics?.activeRiders ?? "—"}   className="h-[40px] p-1 gap-0 justify-center items-center text-center overflow-hidden" isSelected={selectedKpi === "activeRiders"}   onClick={() => toggleKpi("activeRiders")} />
@@ -529,7 +530,7 @@ export function DashboardView({
                 <button
                   key={label}
                   onClick={() => setRiderTab(label)}
-                  className={`flex-1 min-w-0 whitespace-nowrap rounded-sm px-0.5 py-[3px] text-center text-[11px] font-bold leading-4 transition-colors ${
+                  className={`flex-1 min-w-0 whitespace-nowrap rounded-sm px-1 py-[3px] text-center text-[11px] font-bold leading-4 transition-colors ${
                     riderTab === label
                       ? "bg-brand-500 text-status-fg"
                       : "text-text-secondary hover:bg-grey-100"
