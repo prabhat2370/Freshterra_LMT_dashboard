@@ -1,9 +1,20 @@
 import type { NextConfig } from "next";
 
-const API_PROXY_TARGET =
-  process.env.API_PROXY_TARGET ?? "https://api.stage.freshterra.in";
+const STAGING_DEFAULT = "https://api.stage.freshterra.in";
+
+// Fail loud: a PROD build/start must never silently fall back to staging.
+if (process.env.NEXT_PUBLIC_APP_ENV === "PROD" && !process.env.API_PROXY_TARGET) {
+  throw new Error(
+    `[config] API_PROXY_TARGET is required when NEXT_PUBLIC_APP_ENV=PROD — ` +
+      `refusing to build/start with the staging default (${STAGING_DEFAULT}). ` +
+      `Set API_PROXY_TARGET=https://api.freshterra.in as a build arg AND at runtime.`,
+  );
+}
+
+const API_PROXY_TARGET = process.env.API_PROXY_TARGET ?? STAGING_DEFAULT;
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "avatars.githubusercontent.com" },

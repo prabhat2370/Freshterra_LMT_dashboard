@@ -12,8 +12,22 @@ import {
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
-const SERVER_API_ORIGIN =
-  process.env.API_PROXY_TARGET ?? "https://api.stage.freshterra.in";
+const STAGING_DEFAULT = "https://api.stage.freshterra.in";
+
+// Fail loud on the server: never let a PROD deploy quietly serve staging data
+// because API_PROXY_TARGET was missing at runtime.
+if (
+  typeof window === "undefined" &&
+  process.env.NEXT_PUBLIC_APP_ENV === "PROD" &&
+  !process.env.API_PROXY_TARGET
+) {
+  throw new Error(
+    "[client] API_PROXY_TARGET is required when NEXT_PUBLIC_APP_ENV=PROD — " +
+      "refusing to fall back to the staging backend.",
+  );
+}
+
+const SERVER_API_ORIGIN = process.env.API_PROXY_TARGET ?? STAGING_DEFAULT;
 
 export const USE_MOCK = false;
 

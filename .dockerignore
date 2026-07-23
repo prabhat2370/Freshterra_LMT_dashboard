@@ -1,0 +1,27 @@
+# deps & build output (rebuilt inside the image)
+node_modules
+.next
+out
+build
+
+# vcs & tooling
+.git
+.gitignore
+.claude
+.playwright-mcp
+docs
+
+# secrets — never bake env files into the image (pass via --build-arg / --env-file)
+.env
+.env.*
+!.env.production.example
+
+# local scratch: screenshots, debug dumps, scratch notes
+*.png
+*.txt
+*.md
+!README.md
+riders-filterrow.md
+settings-validation.md
+*.tsbuildinfo
+next-env.d.ts

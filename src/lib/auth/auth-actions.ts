@@ -8,7 +8,17 @@ import { ACCESS_KEY, REFRESH_KEY } from "@/lib/auth/session";
 import type { ActionResult } from "@/types/dashboard";
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
-const COOKIE_OPTS = { path: "/", maxAge: COOKIE_MAX_AGE, sameSite: "lax", httpOnly: false } as const;
+// Secure over HTTPS (prod/staging run NODE_ENV=production); left off for local
+// http dev. httpOnly stays false because the client reads these cookies for
+// role/storeIds/token — see note in session.ts; making them httpOnly requires
+// moving all token use server-side first.
+const COOKIE_OPTS = {
+  path: "/",
+  maxAge: COOKIE_MAX_AGE,
+  sameSite: "lax",
+  httpOnly: false,
+  secure: process.env.NODE_ENV === "production",
+} as const;
 
 interface LoginData { accessToken: string; refreshToken: string }
 
