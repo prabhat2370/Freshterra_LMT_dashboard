@@ -4,21 +4,23 @@
 import { cookies } from "next/headers";
 import { apiRequest, ApiError } from "@/lib/api/client";
 import { ENDPOINTS } from "@/lib/api/endpoints";
-import { ACCESS_KEY, REFRESH_KEY } from "@/lib/auth/session";
+import { ACCESS_KEY, REFRESH_KEY, SESSION_KEY, publicSessionFromToken } from "@/lib/auth/session";
 import type { ActionResult } from "@/types/dashboard";
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
-// Secure over HTTPS (prod/staging run NODE_ENV=production); left off for local
-// http dev. httpOnly stays false because the client reads these cookies for
-// role/storeIds/token — see note in session.ts; making them httpOnly requires
-// moving all token use server-side first.
-const COOKIE_OPTS = {
+const SECURE = process.env.NODE_ENV === "production";
+// Access + refresh tokens: httpOnly so browser JS can never read them (XSS
+// token-theft defence). Only the server attaches them via next/headers.
+const TOKEN_OPTS = {
   path: "/",
   maxAge: COOKIE_MAX_AGE,
   sameSite: "lax",
-  httpOnly: false,
-  secure: process.env.NODE_ENV === "production",
+  httpOnly: true,
+  secure: SECURE,
 } as const;
+// Non-sensitive session mirror (role/storeIds/exp/userId, NO tokens) that the
+// client reads for UI gating — see SESSION_KEY note in session.ts.
+const SESSION_OPTS = { ...TOKEN_OPTS, httpOnly: false } as const;
 
 interface LoginData { accessToken: string; refreshToken: string }
 
@@ -58,8 +60,9 @@ export async function loginAction(
     return { ok: false, code: "AUTH_FAILED", status: 0, message: "Sign in failed. Please try again." };
   }
   const c = await cookies();
-  c.set(ACCESS_KEY, data.accessToken, COOKIE_OPTS);
-  c.set(REFRESH_KEY, data.refreshToken, COOKIE_OPTS);
+  c.set(ACCESS_KEY, data.accessToken, TOKEN_OPTS);
+  c.set(REFRESH_KEY, data.refreshToken, TOKEN_OPTS);
+  c.set(SESSION_KEY, JSON.stringify(publicSessionFromToken(data.accessToken)), SESSION_OPTS);
   return { ok: true, data: undefined };
 }
 
@@ -77,5 +80,6 @@ export async function logoutAction(): Promise<ActionResult> {
   }
   c.delete(ACCESS_KEY);
   c.delete(REFRESH_KEY);
+  c.delete(SESSION_KEY);
   return { ok: true, data: undefined };
 }

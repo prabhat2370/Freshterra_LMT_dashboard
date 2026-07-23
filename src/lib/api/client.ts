@@ -1,14 +1,6 @@
 
-import { ENDPOINTS } from "./endpoints";
 import { apiLog } from "@/lib/logger";
-import {
-  getAccessToken,
-  getRefreshToken,
-  setSession,
-  clearSession,
-  isSessionExpired,
-  ACCESS_KEY,
-} from "@/lib/auth/session";
+import { ACCESS_KEY } from "@/lib/auth/session";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
@@ -36,15 +28,16 @@ function baseUrl(): string {
 }
 
 async function getRequestToken(): Promise<string | null> {
-  if (typeof window === "undefined") {
-    try {
-      const { cookies } = await import("next/headers");
-      return (await cookies()).get(ACCESS_KEY)?.value ?? null;
-    } catch {
-      return null;
-    }
+  // The client never calls the API directly — all fetches run server-side (in
+  // server components / actions) and the access token lives in an httpOnly
+  // cookie the browser's JS cannot read. Only the server attaches the Bearer.
+  if (typeof window !== "undefined") return null;
+  try {
+    const { cookies } = await import("next/headers");
+    return (await cookies()).get(ACCESS_KEY)?.value ?? null;
+  } catch {
+    return null;
   }
-  return getAccessToken();
 }
 
 export class ApiError extends Error {
@@ -83,43 +76,12 @@ export async function fetchBlob(path: string): Promise<Blob> {
   return res.blob();
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
-
-async function refreshSession(): Promise<boolean> {
-  if (refreshInFlight) return refreshInFlight;
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) return false;
-
-  refreshInFlight = (async () => {
-    const path = ENDPOINTS.authRefresh;
-    const started = Date.now();
-    apiLog.request("POST", path, JSON.stringify({ refreshToken }));
-    try {
-      const res = await fetch(`${API_BASE_URL}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
-      });
-      const env = await res.json().catch(() => null);
-      const data = env?.success ? env.data : null;
-      if (!res.ok || !data?.accessToken) {
-        apiLog.error("POST", path, Date.now() - started, `refresh rejected (${res.status})`);
-        clearSession("expired");
-        return false;
-      }
-      apiLog.success("POST", path, res.status, Date.now() - started);
-      setSession(data.accessToken, data.refreshToken ?? refreshToken);
-      return true;
-    } catch (e) {
-      apiLog.error("POST", path, Date.now() - started, e);
-      clearSession("expired");
-      return false;
-    } finally {
-      refreshInFlight = null;
-    }
-  })();
-  return refreshInFlight;
-}
+// NOTE: Silent token refresh is not performed here. The refresh token is an
+// httpOnly cookie readable only server-side, and Next.js forbids setting cookies
+// during a server-component render, so a rotated token cannot be persisted mid
+// request. On a 401 the request surfaces the error and the client-side AuthGate
+// (which watches the session cookie's exp) redirects to /signin. Reintroducing
+// silent refresh requires a dedicated route handler — tracked as a follow-up.
 
 async function unwrap<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T;
@@ -144,16 +106,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   const started = Date.now();
   apiLog.request(method, path, init?.body);
 
-  if (isSessionExpired() && getRefreshToken()) {
-    await refreshSession();
-  }
   let res: Response;
   try {
     res = await rawFetch(path, init);
-    if (res.status === 401 && getRefreshToken()) {
-      const ok = await refreshSession();
-      if (ok) res = await rawFetch(path, init);
-    }
   } catch (e) {
     apiLog.error(method, path, Date.now() - started, e);
     throw new ApiError("NETWORK", 0, "Unable to connect. Please check your connection and try again.");

@@ -19,30 +19,23 @@ export function isStaffRole(role: unknown): role is StaffRole {
 }
 
 export interface Session {
-  accessToken:  string;
-  refreshToken: string;
-  expiresAt:    number;
-  role:         StaffRole | null;
-  storeIds:     string[];
-  userId:       string | null;
+  expiresAt: number;
+  role:      StaffRole | null;
+  storeIds:  string[];
+  userId:    string | null;
 }
 
 export const ACCESS_KEY = "ft_lm_access";
 export const REFRESH_KEY = "ft_lm_refresh";
-
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
+// Non-sensitive mirror of the session (role / storeIds / exp / userId) that
+// client code may read for UI gating. Contains NO tokens — the access and
+// refresh tokens live in httpOnly cookies the browser's JS cannot read.
+export const SESSION_KEY = "ft_lm_session";
 
 function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : null;
-}
-
-function writeCookie(name: string, value: string): void {
-  if (typeof document === "undefined") return;
-  const secure = location.protocol === "https:" ? "; Secure" : "";
-  document.cookie =
-    `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${COOKIE_MAX_AGE}; SameSite=Lax${secure}`;
 }
 
 function deleteCookie(name: string): void {
@@ -95,14 +88,14 @@ export function storeIdsFromToken(accessToken: string): string[] {
   return Array.isArray(storeIds) ? (storeIds as string[]) : [];
 }
 
-function buildSession(accessToken: string, refreshToken: string): Session {
+// Server-side helper: derive the non-sensitive public session from the access
+// JWT. Called at login to populate the SESSION_KEY cookie.
+export function publicSessionFromToken(accessToken: string): Session {
   const c = decodeJwt(accessToken);
   const scope = (c.scope ?? c.roles) as unknown;
   const role = Array.isArray(scope) ? (scope[0] as StaffRole) : (scope as StaffRole | undefined);
   const storeIds = (c.storeIds ?? c.store_ids ?? []) as string[];
   return {
-    accessToken,
-    refreshToken,
     expiresAt: typeof c.exp === "number" ? c.exp * 1000 : 0,
     role: role ?? null,
     storeIds: Array.isArray(storeIds) ? storeIds : [],
@@ -113,36 +106,29 @@ function buildSession(accessToken: string, refreshToken: string): Session {
 export function loadSession(): Session | null {
   if (typeof window === "undefined") return null;
   if (cached) return cached;
-  const at = readCookie(ACCESS_KEY);
-  const rt = readCookie(REFRESH_KEY);
-  if (!at || !rt) return null;
-  cached = buildSession(at, rt);
-  return cached;
-}
-
-export function setSession(accessToken: string, refreshToken: string): Session {
-  cached = buildSession(accessToken, refreshToken);
-  lastEndReason = null;
-  writeCookie(ACCESS_KEY, accessToken);
-  writeCookie(REFRESH_KEY, refreshToken);
-  emitAuthChange();
-  return cached;
+  const raw = readCookie(SESSION_KEY);
+  if (!raw) return null;
+  try {
+    const s = JSON.parse(raw) as Partial<Session>;
+    cached = {
+      expiresAt: typeof s.expiresAt === "number" ? s.expiresAt : 0,
+      role: (s.role as StaffRole) ?? null,
+      storeIds: Array.isArray(s.storeIds) ? s.storeIds : [],
+      userId: s.userId ?? null,
+    };
+    return cached;
+  } catch {
+    return null;
+  }
 }
 
 export function clearSession(reason: SessionEndReason = "manual"): void {
   lastEndReason = reason;
   cached = null;
-  deleteCookie(ACCESS_KEY);
-  deleteCookie(REFRESH_KEY);
+  // Only the readable mirror can be cleared from JS; the httpOnly token cookies
+  // are cleared server-side by logoutAction (or expire on their own).
+  deleteCookie(SESSION_KEY);
   emitAuthChange();
-}
-
-export function getAccessToken(): string | null {
-  return loadSession()?.accessToken ?? null;
-}
-
-export function getRefreshToken(): string | null {
-  return loadSession()?.refreshToken ?? null;
 }
 
 export function isAuthenticated(): boolean {
