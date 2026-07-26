@@ -402,22 +402,46 @@ export async function fetchRiderShiftCounts(): Promise<RiderTabCounts> {
   }
 }
 
+// A scoped store the user is authorized for but which `/rider/stores` omits:
+// synthesize a minimal item from its id so the switcher still offers it (the
+// store_id doubles as a human label; data may just be empty when selected).
+function synthesizeStore(store_id: string): RawStoreListItem {
+  return {
+    store_id,
+    name: store_id,
+    address_line: null,
+    city: null,
+    state: null,
+    pincode: null,
+    lat: null,
+    lng: null,
+    active: true,
+    distance_km: null,
+  };
+}
+
 export async function fetchStoreList(): Promise<RawStoreListItem[]> {
+  let items: RawStoreListItem[] = [];
   try {
-    const raw = await apiRequest<RawStoreList>(ENDPOINTS.storeList);
-    const items = raw.items ?? [];
-    // `/rider/stores` returns every store to everyone, so the store list must be
-    // scoped to what the user may see. A full-access ops admin, a "*" scope, or
-    // no scope claim => all stores; otherwise only the token's assigned store(s).
-    // ops_admin is checked by ROLE (consistent with canAccessStore) because such
-    // a token can still carry explicit storeIds that would otherwise over-scope it.
-    if ((await sessionRole()) === "lm_ops_admin") return items;
-    const allowed = await sessionStoreIds();
-    if (allowed.length === 0 || allowed.includes("*")) return items;
-    return items.filter((s) => allowed.includes(s.store_id));
+    items = (await apiRequest<RawStoreList>(ENDPOINTS.storeList)).items ?? [];
   } catch {
-    return [];
+    items = [];
   }
+  // `/rider/stores` returns every store to everyone, so the store list must be
+  // scoped to what the user may see. A full-access ops admin, a "*" scope, or
+  // no scope claim => all stores; otherwise the token's assigned store(s).
+  // ops_admin is checked by ROLE (consistent with canAccessStore) because such
+  // a token can still carry explicit storeIds that would otherwise over-scope it.
+  if ((await sessionRole()) === "lm_ops_admin") return items;
+  const allowed = await sessionStoreIds();
+  if (allowed.length === 0 || allowed.includes("*")) return items;
+  // Build one entry PER assigned store (not a filter of /rider/stores) so a
+  // scoped store the rider endpoint omits — e.g. an empty store — still appears
+  // in the switcher. Prefer real metadata; fall back to a synthesized item.
+  const byId = new Map(items.map((s) => [s.store_id, s]));
+  return allowed
+    .filter((id) => id !== "*")
+    .map((id) => byId.get(id) ?? synthesizeStore(id));
 }
 
 export async function fetchCurrentStoreAddress(): Promise<string> {
