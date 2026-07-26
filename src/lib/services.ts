@@ -66,7 +66,7 @@ import {
   type RawStoreListItem,
   storeAddress,
 } from "@/lib/api/adapters";
-import { loadSession, storeIdsFromToken, ACCESS_KEY } from "@/lib/auth/session";
+import { loadSession, storeIdsFromToken, publicSessionFromToken, ACCESS_KEY } from "@/lib/auth/session";
 import { SELECTED_STORE_KEY, readSelectedStore } from "@/lib/selected-store";
 import { DEFAULT_DISPATCH_SETTINGS } from "@/types/dashboard";
 import type {
@@ -270,6 +270,19 @@ async function sessionStoreIds(): Promise<string[]> {
   return loadSession()?.storeIds ?? [];
 }
 
+async function sessionRole(): Promise<string | null> {
+  if (typeof window === "undefined") {
+    try {
+      const { cookies } = await import("next/headers");
+      const token = (await cookies()).get(ACCESS_KEY)?.value;
+      return token ? publicSessionFromToken(token).role : null;
+    } catch {
+      return null;
+    }
+  }
+  return loadSession()?.role ?? null;
+}
+
 async function sessionStoreId(): Promise<string | null> {
   const ids = await sessionStoreIds();
   return ids.find((id) => id !== "*") ?? null;
@@ -296,9 +309,9 @@ async function requireStoreId(): Promise<string> {
 }
 
 async function resolveStoreId(): Promise<string> {
-  const sessionStore = await sessionStoreId();
-  if (sessionStore) return sessionStore;
   const stores = await fetchStoreList();
+  const sessionStore = await sessionStoreId();
+  if (sessionStore && stores.some((s) => s.store_id === sessionStore)) return sessionStore;
   const fallback = stores.find((s) => s.active)?.store_id ?? stores[0]?.store_id;
   if (!fallback) {
     throw new ApiError("NO_STORE_CONTEXT", 0, "No store available to save settings.");
@@ -307,11 +320,13 @@ async function resolveStoreId(): Promise<string> {
 }
 
 export async function getDefaultStoreId(): Promise<string | null> {
-  const sessionStore = await sessionStoreId();
-  if (sessionStore) return sessionStore;
   const stores = await fetchStoreList();
   const selected = await selectedStoreCookie();
   if (selected && stores.some((s) => s.store_id === selected)) return selected;
+  // Only honor the token's store if it actually exists in the store list — a
+  // stale/renamed token storeId must not become an invalid store context.
+  const sessionStore = await sessionStoreId();
+  if (sessionStore && stores.some((s) => s.store_id === sessionStore)) return sessionStore;
   return stores.find((s) => s.active)?.store_id ?? stores[0]?.store_id ?? null;
 }
 
@@ -392,10 +407,11 @@ export async function fetchStoreList(): Promise<RawStoreListItem[]> {
     const raw = await apiRequest<RawStoreList>(ENDPOINTS.storeList);
     const items = raw.items ?? [];
     // `/rider/stores` returns every store to everyone, so the store list must be
-    // scoped to what the user's token allows: `storeIds` containing "*" (or no
-    // scope claim at all) => all stores; otherwise only the assigned store(s).
-    // This is what makes an admin see all stores while a store-scoped user sees
-    // just theirs after login.
+    // scoped to what the user may see. A full-access ops admin, a "*" scope, or
+    // no scope claim => all stores; otherwise only the token's assigned store(s).
+    // ops_admin is checked by ROLE (consistent with canAccessStore) because such
+    // a token can still carry explicit storeIds that would otherwise over-scope it.
+    if ((await sessionRole()) === "lm_ops_admin") return items;
     const allowed = await sessionStoreIds();
     if (allowed.length === 0 || allowed.includes("*")) return items;
     return items.filter((s) => allowed.includes(s.store_id));
