@@ -122,7 +122,10 @@ export function TopBar({
                   <ChevronDown className="h-[14px] w-[14px] shrink-0 text-text-grey" aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[220px]">
+              <DropdownMenuContent
+                align="end"
+                className="max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] min-w-[220px] overflow-y-auto"
+              >
                 {location.dropdownContent}
               </DropdownMenuContent>
             </DropdownMenu>
